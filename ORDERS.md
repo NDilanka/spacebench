@@ -305,5 +305,36 @@ Workers never touch this file.
 - **Worktree cleanup:** removed all seven clean Build Step 1 worktrees (`D:\dev\spacebench-wt\order-1`, `order-2`, `order-3`, `order-5`, `order-6`, `order-7`, `order-8`) via `git worktree remove`. All `order/*` branches remain intact locally (`order/1`, `order/2`, `order/3`, `order/5`, `order/6`, `order/7`, `order/8`). Nothing pushed.
 - **Build Step 1 status:** complete and green on `main`.
 
+## 2026-11-23 Build step 2: scenario generator and classical controller
+
+### 2026-11-23 Decisions by the person (and partner design review)
+
+- Senior partner review (`pv-astra62-high`, read-only) evaluated the Build Step 2 architecture, frame/CW conventions, fault controllability on `PLACEHOLDER_THRUSTERS`, sensor cadence, and IDSS Rev F contact limits.
+- All four semantic decisions approved by the person:
+  1. **Mission geometry & Tier 6 target motion:** explicit estimated offsets (`ESTIMATE_CHASER_RING_BODY_M = [4, 0, 0]`, `ESTIMATE_TARGET_RING_IN_D_M = [-5, 0, 0]` from station CoM along `D`), outside-250 m starts (260–280 m), settled hold dwells (250 m, 30 m, 10 m with axial, lateral, and speed bounds), corridor-authorized 200 m keep-out sphere entry, and prescribed constant-axis target tumble relative to Hill frame `H` on Tier 6.
+  2. **Commands & faults:** independent per-jet pulse widths with simultaneous onset plus optional zero coast (`on_ticks: [u32; 16]`, `coast_ticks: u32`, `MIN_PULSE_TICKS = 7`), persistent stuck-on jet charged in N·s on Tier 4, distinct failed-off fault family on Tier 5 (tick-scheduled, certified 6-DOF controllable), and CW + tumble on Tier 6.
+  3. **Pilot display & boundary:** fixed 10 Hz (`20` ticks) cached, quantized `PilotDisplay` shared identically by classical and future LLM pilots, observable measurement-driven actuator alarm only (never reading fault state or `actual_mask`).
+  4. **Referee & scope:** IDSS Rev F Table 3.3.1.1-2 vector-sum pitch/yaw limits plus both ring lateral speed and Note 1 vehicle CG lateral speed on a declared swept ring/hull proxy; raw metrics recorded; 0–100 score weights and LQR deferred past Build Step 2.
+- Approved order split (lean worktrees):
+  - **Order 2.0 (Contract):** `Cargo.toml`, `Cargo.lock`, `crates/core/src/lib.rs` (`step_with_env` stub), `crates/dock/**` (signatures, types, constants, docs, `todo!()` bodies only).
+  - **Order 2.1 (Core env step):** `crates/core/src/**` (`step_with_env` explicit midpoint implementation + Step 1 golden hash pins).
+  - **Order 2.2 (Dock geometry & referee):** `crates/dock/src/{frames,orbit,geometry,contact}.rs`.
+  - **Order 2.3 (Scenarios & sensors):** `crates/dock/src/{scenario,fault,sensor}.rs`.
+  - **Order 2.4 (Episode & replay):** `crates/dock/src/{actuation,events,episode,replay}.rs`.
+  - **Order 2.5 (Reference pilot):** `crates/dock/src/pilot/**`.
+  - **Order 2.V (Blind conformance + cross-lab review):** `crates/{core,dock}/tests/step2_*` + read-only verification by `pv-sol62-high`.
+  - **Order 2.6 (Gate & certification):** `crates/wasm/**`, `scripts/**` (retain 15 Step 1 pairs, add 6 closed-loop native-vs-Wasm flights + cross-target action-log replay, and 180/180 public certification flights across 30 seeds x 6 tiers).
+
+### 2026-11-23 Order 2.0 contract critique (`pv-sol62-high`, read-only) and receipt
+
+- **Round 1 critique (`pv-sol62-high`, read-only):** flagged 8 contract ambiguities before freeze (pure `observe(&self)` and call-count-independent replay/hashing; Tier 6 measured `HillBasisBody` `(e_R, e_N)` + channel provenance + measurement-only `actuator_alarm`; exact `R_rel = Rz(yaw) Ry(pitch) Rx(roll)`, `omega_rel_d` scoring basis, and both ring and Note 1 CG lateral speed; reference orbit vs station CoM vs passive ring and frozen tumble composition; authoritative NLERP/linear within-tick interpolation + bounded frontal disc + `classify_zone` geometry argument; `CommandError` precedence, zero-fuel coast vs insufficient-fuel preemption, advisory deferral until pulse completion; realized controllability check + explicit `validate_scenario`; integrator selection `step` vs `step_with_env`, `hash_state` reuse, and `ContactRule::rule_id()` in `config_hash`). All 8 applied.
+- **Round 2 re-verification (`pv-sol62-high`, read-only):** caught 6 remaining contract precision items (explicit sampled-grid + analytic CoM sphere sweep contract; full 6-DOF jointly reachable cross-polytope certificate via 6x6 opposite-pair solve instead of independent axis bounds; `R_HD0` described as `D -> H` with columns `(+T, +N, +R)` in `H`; `truth_hash` chaining on immediate `FuelExhausted` preemption aligned across `episode.rs` and `replay.rs`; explicit `initial_state.tick == 0` and brief/target_motion orbital agreement in `validate_scenario`; latest-zone tie-break for multiple deferred `ZoneChanged` events). All 6 applied.
+- **Order 2.0 receipt (`b07897e` on `order/2.0`, merged to `main` as `1b23aaf`, `--no-ff`):**
+  - Contract is signatures only (`todo!()` bodies); not claimed working.
+  - Files changed: `Cargo.toml`, `Cargo.lock`, `crates/core/src/lib.rs`, `crates/dock/Cargo.toml`, `crates/dock/src/{lib,frames,orbit,geometry,contact,scenario,fault,sensor,actuation,events,episode,replay,pilot/mod}.rs`.
+  - Checks on `order/2.0` and `main`: `cargo clippy --workspace --all-targets --locked -- -D warnings` (exit 0), `cargo clippy --workspace --lib --locked --target wasm32-unknown-unknown -- -D warnings` (exit 0), `cargo test --workspace --locked --no-run` (exit 0), `cargo test --locked -p spacebench-core` (41/41 passed), `cargo tree -e features -p spacebench-dock` (`libm v0.2.16` with no features).
+  - Worktree `/home/boxes/spacebench-wt/order-2-0` removed after merge; branch `order/2.0` kept.
+
+
 
 
