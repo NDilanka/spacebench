@@ -276,6 +276,47 @@ pub fn step(vehicle: &Vehicle<'_>, state: &State, wrench: &Wrench, dt: f64) -> S
     }
 }
 
+/// Advances the state by one tick of `dt` seconds with a stage-evaluated
+/// external translational acceleration in the inertial frame.
+///
+/// Equations of motion, with `R(q)` the rotation from body to inertial and
+/// `a_env(tick, stage_fraction, position, velocity)` an external translational
+/// acceleration in the inertial frame (m/s^2):
+///
+/// - `dv/dt = R(q) * wrench.force / mass + a_env(tick, stage_fraction, x, v)`
+/// - `dx/dt = v`
+/// - `inertia * dw/dt = wrench.torque - w x (inertia * w)`
+/// - `dq/dt = 0.5 * q * (0, w)`
+///
+/// `wrench` is held constant in the body frame for the whole tick.
+/// `stage_fraction` is `0.0` at tick start and `0.5` at the midpoint, so a
+/// caller derives stage time from integer `tick` plus exact binary64 fraction
+/// `(tick as f64 + stage_fraction) * dt` without accumulated drift.
+///
+/// Rotation (`attitude` and `angular_velocity`) uses the same fourth-order
+/// update as [`step`]. Translation (`position` and `velocity`) uses explicit
+/// midpoint on the coupled `(position, velocity)` system with `a_env` evaluated
+/// at stage states `(state.tick, 0.0, x_n, v_n)` and `(state.tick, 0.5, x_mid, v_mid)`,
+/// and is at least second order in `dt` for smooth `a_env`.
+///
+/// Calling [`step`] remains bit-identical to Build Step 1 and is untouched.
+///
+/// Preconditions: same as [`step`], plus `env_accel` must return finite
+/// components for finite inputs.
+pub fn step_with_env<F>(
+    vehicle: &Vehicle<'_>,
+    state: &State,
+    wrench: &Wrench,
+    dt: f64,
+    env_accel: F,
+) -> State
+where
+    F: FnMut(u64, f64, &Vec3, &Vec3) -> Vec3,
+{
+    let _ = (vehicle, state, wrench, dt, env_accel);
+    todo!("order 2.1: implement stage-evaluated environment acceleration")
+}
+
 /// FNV-1a, 64 bit. For each byte in order:
 /// `hash ^= byte; hash = hash.wrapping_mul(FNV_PRIME)`.
 ///
@@ -338,7 +379,7 @@ pub fn hash_state(hash: u64, state: &State) -> u64 {
     let mut bytes = [0_u8; 112];
     let (tick_bytes, float_bytes) = bytes.split_at_mut(8);
     tick_bytes.copy_from_slice(&state.tick.to_le_bytes());
-    for (chunk, value) in float_bytes.chunks_exact_mut(8).zip(values) {
+    for (chunk, value) in float_bytes.as_chunks_mut::<8>().0.iter_mut().zip(values) {
         chunk.copy_from_slice(&canonical_zero(value).to_bits().to_le_bytes());
     }
     fnv1a64(hash, &bytes)
