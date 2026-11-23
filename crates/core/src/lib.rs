@@ -308,13 +308,56 @@ pub fn step_with_env<F>(
     state: &State,
     wrench: &Wrench,
     dt: f64,
-    env_accel: F,
+    mut env_accel: F,
 ) -> State
 where
     F: FnMut(u64, f64, &Vec3, &Vec3) -> Vec3,
 {
-    let _ = (vehicle, state, wrench, dt, env_accel);
-    todo!("order 2.1: implement stage-evaluated environment acceleration")
+    let h = dt;
+    let inertia = &vehicle.inertia;
+    let inertia_inverse = inverse3(inertia);
+    let torque = &wrench.torque;
+
+    // Rotation: identical fourth-order update as `step`.
+    let w1 = state.angular_velocity;
+    let k1 = angular_accel(&inertia_inverse, inertia, torque, &w1);
+    let w2 = add(&w1, &scale(&k1, h / 2.0));
+    let k2 = angular_accel(&inertia_inverse, inertia, torque, &w2);
+    let w3 = add(&w1, &scale(&k2, h / 2.0));
+    let k3 = angular_accel(&inertia_inverse, inertia, torque, &w3);
+    let w4 = add(&w1, &scale(&k3, h));
+    let k4 = angular_accel(&inertia_inverse, inertia, torque, &w4);
+    let w_next = add(&w1, &scale(&weighted4(&k1, &k2, &k3, &k4), h / 6.0));
+
+    let coning = scale(&cross(&w1, &w_next), h * h / 12.0);
+    let phi = add(&scale(&weighted4(&w1, &w2, &w3, &w4), h / 6.0), &coning);
+    let q_n = state.attitude;
+    let q_mid = normalise(&quat_mul(&q_n, &expq(&scale(&phi, 0.5))));
+    let q_next = normalise(&quat_mul(&q_n, &expq(&phi)));
+
+    // Translation: explicit midpoint (RK2) on coupled (position, velocity).
+    let mass = vehicle.mass;
+    let a0 = add(
+        &acceleration(&q_n, &wrench.force, mass),
+        &env_accel(state.tick, 0.0, &state.position, &state.velocity),
+    );
+    let x_mid = add(&state.position, &scale(&state.velocity, h / 2.0));
+    let v_mid = add(&state.velocity, &scale(&a0, h / 2.0));
+    let a_mid = add(
+        &acceleration(&q_mid, &wrench.force, mass),
+        &env_accel(state.tick, 0.5, &x_mid, &v_mid),
+    );
+    let position_next = add(&state.position, &scale(&v_mid, h));
+    let velocity_next = add(&state.velocity, &scale(&a_mid, h));
+
+    State {
+        // Wraps only after 2^64 ticks, which no run reaches.
+        tick: state.tick.wrapping_add(1),
+        position: position_next,
+        velocity: velocity_next,
+        attitude: q_next,
+        angular_velocity: w_next,
+    }
 }
 
 /// FNV-1a, 64 bit. For each byte in order:
@@ -863,5 +906,154 @@ mod tests {
         std::println!("scripted_run(1, 0) = {:016x}", scripted_run(1, 0));
         std::println!("scripted_run(1, 1000) = {:016x}", scripted_run(1, 1000));
         std::println!("scripted_run(2, 1000) = {:016x}", scripted_run(2, 1000));
+    }
+
+    #[test]
+    fn step1_golden_hashes_are_preserved() {
+        assert_eq!(scripted_run(1, 0), 0x9cd0_4be6_6174_cce4);
+        assert_eq!(scripted_run(1, 1), 0x677b_df61_5f52_4a79);
+        assert_eq!(scripted_run(1, 7), 0x79dd_dbad_e16d_0c12);
+        assert_eq!(scripted_run(1, 1000), 0x0599_a4b8_5f45_a1dd);
+        assert_eq!(scripted_run(2, 0), 0x1380_84a7_940e_67c4);
+        assert_eq!(scripted_run(2, 1000), 0x6fc1_65b9_9273_bfb8);
+        assert_eq!(scripted_run(3_735_928_559, 0), 0x9ff6_3561_9033_9c04);
+        assert_eq!(scripted_run(3_735_928_559, 1000), 0x224a_8a2f_3be3_867b);
+    }
+
+    /// Closed form: x(t) = x0 + v0*t + 0.5*(F/m + g)*t^2, v(t) = v0 + (F/m + g)*t.
+    #[test]
+    fn step_with_env_constant_accel_matches_closed_form() {
+        let mut state = State {
+            tick: 0,
+            position: [1.0, -2.0, 0.5],
+            velocity: [0.3, -0.4, 0.2],
+            attitude: [1.0, 0.0, 0.0, 0.0],
+            angular_velocity: [0.0; 3],
+        };
+        let wrench = Wrench {
+            force: [1200.0, -600.0, 0.0],
+            torque: [0.0; 3],
+        };
+        let g = [0.0, 0.0, -9.81];
+        let steps = 200_u64;
+        for _ in 0..steps {
+            state = step_with_env(&PLACEHOLDER_VEHICLE, &state, &wrench, DT, |_, _, _, _| g);
+        }
+        let t = (steps as f64) * DT;
+        let accel = [
+            wrench.force[0] / ESTIMATE_MASS_KG + g[0],
+            wrench.force[1] / ESTIMATE_MASS_KG + g[1],
+            wrench.force[2] / ESTIMATE_MASS_KG + g[2],
+        ];
+        for k in 0..3 {
+            let expected_v = [0.3, -0.4, 0.2][k] + accel[k] * t;
+            let expected_x =
+                [1.0, -2.0, 0.5][k] + [0.3, -0.4, 0.2][k] * t + 0.5 * accel[k] * t * t;
+            assert_close(state.velocity[k], expected_v, 1e-12);
+            assert_close(state.position[k], expected_x, 1e-12);
+        }
+    }
+
+    /// Closed form for harmonic oscillator a(x) = -w^2 * x with x(0)=[1,0,0], v(0)=[0,0,0]:
+    /// x_x(t) = cos(w*t), v_x(t) = -w*sin(w*t). Explicit midpoint must converge at order 2.
+    #[test]
+    fn step_with_env_harmonic_oscillator_shows_second_order() {
+        let omega = 2.5_f64;
+        let duration = 1.6_f64;
+        let zero = Wrench {
+            force: [0.0; 3],
+            torque: [0.0; 3],
+        };
+        let exact_x = libm::cos(omega * duration);
+        let exact_v = -omega * libm::sin(omega * duration);
+        let mut pos_errs = [0.0_f64; 3];
+        let mut vel_errs = [0.0_f64; 3];
+        for (idx, n_steps) in [32_u64, 64, 128].into_iter().enumerate() {
+            let h = duration / (n_steps as f64);
+            let mut state = State {
+                tick: 0,
+                position: [1.0, 0.0, 0.0],
+                velocity: [0.0; 3],
+                attitude: [1.0, 0.0, 0.0, 0.0],
+                angular_velocity: [0.0; 3],
+            };
+            for _ in 0..n_steps {
+                state = step_with_env(&PLACEHOLDER_VEHICLE, &state, &zero, h, |_, _, x, _| {
+                    [-omega * omega * x[0], 0.0, 0.0]
+                });
+            }
+            pos_errs[idx] = (state.position[0] - exact_x).abs();
+            vel_errs[idx] = (state.velocity[0] - exact_v).abs();
+        }
+        assert!(pos_errs[2] > 1e-6 && vel_errs[2] > 1e-6);
+        assert!(pos_errs[0] / pos_errs[1] > 3.8 && pos_errs[1] / pos_errs[2] > 3.9);
+        assert!(vel_errs[0] / vel_errs[1] > 3.8 && vel_errs[1] / vel_errs[2] > 3.9);
+    }
+
+    /// Closed form for linear drag a(v) = -k * v with x(0)=0, v(0)=[2,0,0]:
+    /// v_x(t) = 2 * exp(-k*t), x_x(t) = (2/k) * (1 - exp(-k*t)).
+    #[test]
+    fn step_with_env_velocity_drag_shows_second_order() {
+        let k = 1.5_f64;
+        let duration = 1.2_f64;
+        let zero = Wrench {
+            force: [0.0; 3],
+            torque: [0.0; 3],
+        };
+        let exact_v = 2.0 * libm::exp(-k * duration);
+        let exact_x = (2.0 / k) * (1.0 - libm::exp(-k * duration));
+        let mut errs = [0.0_f64; 3];
+        for (idx, n_steps) in [12_u64, 24, 48].into_iter().enumerate() {
+            let h = duration / (n_steps as f64);
+            let mut state = State {
+                tick: 0,
+                position: [0.0; 3],
+                velocity: [2.0, 0.0, 0.0],
+                attitude: [1.0, 0.0, 0.0, 0.0],
+                angular_velocity: [0.0; 3],
+            };
+            for _ in 0..n_steps {
+                state = step_with_env(&PLACEHOLDER_VEHICLE, &state, &zero, h, |_, _, _, v| {
+                    [-k * v[0], 0.0, 0.0]
+                });
+            }
+            errs[idx] = libm::hypot(state.position[0] - exact_x, state.velocity[0] - exact_v);
+        }
+        assert!(errs[0] > 1e-4);
+        assert!(errs[0] / errs[1] > 3.8 && errs[1] / errs[2] > 3.9);
+    }
+
+    #[test]
+    fn step_with_env_passes_exact_stage_arguments_and_matches_step_rotation() {
+        let state = State {
+            tick: 42,
+            position: [10.0, -5.0, 3.0],
+            velocity: [0.5, -0.2, 0.1],
+            attitude: normalise(&[0.9, 0.2, -0.3, 0.1]),
+            angular_velocity: [0.4, -0.25, 0.15],
+        };
+        let wrench = Wrench {
+            force: [400.0, -200.0, 100.0],
+            torque: [800.0, -400.0, 300.0],
+        };
+        let mut stages = [(0_u64, -1.0_f64); 2];
+        let mut count = 0_usize;
+        let next_env = step_with_env(
+            &PLACEHOLDER_VEHICLE,
+            &state,
+            &wrench,
+            DT,
+            |tick, frac, _, _| {
+                stages[count] = (tick, frac);
+                count += 1;
+                [0.0; 3]
+            },
+        );
+        let next_step = step(&PLACEHOLDER_VEHICLE, &state, &wrench, DT);
+        assert_eq!(count, 2);
+        assert_eq!(stages, [(42, 0.0), (42, 0.5)]);
+        assert_bits_eq(&next_env.attitude, &next_step.attitude);
+        assert_bits_eq(&next_env.angular_velocity, &next_step.angular_velocity);
+        assert_eq!(next_env.tick, 43);
     }
 }
