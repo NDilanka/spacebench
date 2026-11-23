@@ -6,7 +6,9 @@
 //! at vehicle CG). These are the standard's design conditions, not verified
 //! Dragon flight limits.
 
-use crate::frames::RelativeKinematics;
+use crate::frames::{RelativeKinematics, quat_to_euler_321};
+
+const RAD_TO_DEG: f64 = 180.0 / core::f64::consts::PI;
 
 /// Minimum closing speed at first contact (m/s), inclusive.
 pub const IDSS_MIN_CLOSING_SPEED_M_S: f64 = 0.05;
@@ -119,8 +121,52 @@ impl ContactRule for IdssRevFRule {
     }
 
     fn evaluate(&self, sample: &ContactSample) -> ContactVerdict {
-        let _ = (self, sample);
-        todo!("order 2.2: implement IdssRevFRule::evaluate")
+        let _ = self;
+        let closing_too_slow =
+            !sample.closing_speed_m_s.is_finite() || sample.closing_speed_m_s < IDSS_MIN_CLOSING_SPEED_M_S;
+        let closing_too_fast =
+            !sample.closing_speed_m_s.is_finite() || sample.closing_speed_m_s > IDSS_MAX_CLOSING_SPEED_M_S;
+        let ring_lateral_speed = !sample.ring_lateral_speed_m_s.is_finite()
+            || sample.ring_lateral_speed_m_s > IDSS_MAX_LATERAL_SPEED_M_S;
+        let cg_lateral_speed = !sample.cg_lateral_speed_m_s.is_finite()
+            || sample.cg_lateral_speed_m_s > IDSS_MAX_LATERAL_SPEED_M_S;
+        let lateral_offset = !sample.ring_lateral_offset_m.is_finite()
+            || sample.ring_lateral_offset_m > IDSS_MAX_LATERAL_OFFSET_M;
+        let pitch_yaw_angle = !sample.pitch_deg.is_finite()
+            || !sample.yaw_deg.is_finite()
+            || libm::hypot(sample.pitch_deg, sample.yaw_deg) > IDSS_MAX_PITCH_YAW_ANGLE_DEG;
+        let roll_angle = !sample.roll_deg.is_finite()
+            || sample.roll_deg.abs() > IDSS_MAX_ROLL_ANGLE_DEG;
+        let pitch_yaw_rate = !sample.pitch_rate_deg_s.is_finite()
+            || !sample.yaw_rate_deg_s.is_finite()
+            || libm::hypot(sample.pitch_rate_deg_s, sample.yaw_rate_deg_s)
+                > IDSS_MAX_PITCH_YAW_RATE_DEG_S;
+        let roll_rate = !sample.roll_rate_deg_s.is_finite()
+            || sample.roll_rate_deg_s.abs() > IDSS_MAX_ROLL_RATE_DEG_S;
+
+        let failed = FailedLimits {
+            closing_too_slow,
+            closing_too_fast,
+            ring_lateral_speed,
+            cg_lateral_speed,
+            lateral_offset,
+            pitch_yaw_angle,
+            roll_angle,
+            pitch_yaw_rate,
+            roll_rate,
+        };
+        let passed = sample.fraction.is_finite()
+            && !closing_too_slow
+            && !closing_too_fast
+            && !ring_lateral_speed
+            && !cg_lateral_speed
+            && !lateral_offset
+            && !pitch_yaw_angle
+            && !roll_angle
+            && !pitch_yaw_rate
+            && !roll_rate;
+
+        ContactVerdict { passed, failed }
     }
 }
 
@@ -130,6 +176,71 @@ pub fn sample_from_kinematics(
     fraction: f64,
     kin: &RelativeKinematics,
 ) -> ContactSample {
-    let _ = (tick, fraction, kin);
-    todo!("order 2.2: implement sample_from_kinematics")
+    let euler = quat_to_euler_321(&kin.q_rel_body_to_d);
+    ContactSample {
+        tick,
+        fraction,
+        closing_speed_m_s: kin.u_ring_d[0],
+        ring_lateral_speed_m_s: libm::hypot(kin.u_ring_d[1], kin.u_ring_d[2]),
+        cg_lateral_speed_m_s: libm::hypot(
+            kin.cg_lateral_velocity_d[0],
+            kin.cg_lateral_velocity_d[1],
+        ),
+        ring_lateral_offset_m: libm::hypot(kin.d_ring_d[1], kin.d_ring_d[2]),
+        pitch_deg: euler.pitch_rad * RAD_TO_DEG,
+        yaw_deg: euler.yaw_rad * RAD_TO_DEG,
+        roll_deg: euler.roll_rad * RAD_TO_DEG,
+        pitch_rate_deg_s: kin.omega_rel_d[1] * RAD_TO_DEG,
+        yaw_rate_deg_s: kin.omega_rel_d[2] * RAD_TO_DEG,
+        roll_rate_deg_s: kin.omega_rel_d[0] * RAD_TO_DEG,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn nominal_sample() -> ContactSample {
+        ContactSample {
+            tick: 100,
+            fraction: 0.5,
+            closing_speed_m_s: 0.08,
+            ring_lateral_speed_m_s: 0.01,
+            cg_lateral_speed_m_s: 0.01,
+            ring_lateral_offset_m: 0.02,
+            pitch_deg: 1.0,
+            yaw_deg: 1.0,
+            roll_deg: 1.0,
+            pitch_rate_deg_s: 0.05,
+            yaw_rate_deg_s: 0.05,
+            roll_rate_deg_s: 0.05,
+        }
+    }
+
+    #[test]
+    fn idss_vector_sum_fails_when_pitch_and_yaw_are_both_3_deg() {
+        let mut sample = nominal_sample();
+        sample.pitch_deg = 3.0;
+        sample.yaw_deg = 3.0; // vector sum = sqrt(18) = 4.24 deg > 4.0 deg
+        let verdict = IdssRevFRule.evaluate(&sample);
+        assert!(!verdict.passed);
+        assert!(verdict.failed.pitch_yaw_angle);
+    }
+
+    #[test]
+    fn idss_checks_both_ring_and_cg_lateral_speeds_and_rejects_nan() {
+        let mut ring_only_fail = nominal_sample();
+        ring_only_fail.ring_lateral_speed_m_s = 0.05;
+        ring_only_fail.cg_lateral_speed_m_s = 0.036;
+        let v1 = IdssRevFRule.evaluate(&ring_only_fail);
+        assert!(!v1.passed);
+        assert!(v1.failed.ring_lateral_speed);
+        assert!(!v1.failed.cg_lateral_speed);
+
+        let mut nan_sample = nominal_sample();
+        nan_sample.pitch_deg = f64::NAN;
+        let v2 = IdssRevFRule.evaluate(&nan_sample);
+        assert!(!v2.passed);
+        assert!(v2.failed.pitch_yaw_angle);
+    }
 }
