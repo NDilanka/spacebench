@@ -1,7 +1,15 @@
 //! Circular-orbit Hill frame `H`, linearized Clohessy-Wiltshire relative
 //! gravitational acceleration in inertial axes `I`, and target ephemeris.
 
+use crate::frames::{
+    quat_from_axis_angle, quat_mul, quat_normalize, quat_rotate, quat_rotate_inv, vec_add,
+    vec_dot, vec_norm, vec_scale,
+};
 use spacebench_core::{Quat, Vec3};
+
+/// Exact unit quaternion for nominal `R_HD0` mapping `D` vectors into `H`
+/// with `(x_D, y_D, z_D) = (+T, +N, +R)`.
+const Q_D_TO_H0: Quat = [0.5, 0.5, 0.5, 0.5];
 
 /// PROVISIONAL circular-orbit mean motion `n` (rad/s) for an ISS-like orbit
 /// (~408 to 420 km altitude).
@@ -59,8 +67,18 @@ pub struct TargetPose {
 ///
 /// At `t = 0`, `e_R = [1, 0, 0]`, `e_T = [0, 1, 0]`, `e_N = [0, 0, 1]`.
 pub fn hill_frame(mean_motion_rad_s: f64, tick: u64, stage_fraction: f64, dt: f64) -> HillFrame {
-    let _ = (mean_motion_rad_s, tick, stage_fraction, dt);
-    todo!("order 2.2: implement hill_frame")
+    let t = (tick as f64 + stage_fraction) * dt;
+    let theta = mean_motion_rad_s * t;
+    let c = libm::cos(theta);
+    let s = libm::sin(theta);
+    let half = 0.5 * theta;
+    HillFrame {
+        q_h_to_i: [libm::cos(half), 0.0, 0.0, libm::sin(half)],
+        omega_h_in_i: [0.0, 0.0, mean_motion_rad_s],
+        e_r_i: [c, s, 0.0],
+        e_t_i: [-s, c, 0.0],
+        e_n_i: [0.0, 0.0, 1.0],
+    }
 }
 
 /// Linearized Clohessy-Wiltshire relative gravitational acceleration in `I`:
@@ -78,8 +96,17 @@ pub fn cw_inertial_accel(
     dt: f64,
     position_i: &Vec3,
 ) -> Vec3 {
-    let _ = (mean_motion_rad_s, tick, stage_fraction, dt, position_i);
-    todo!("order 2.2: implement cw_inertial_accel")
+    if mean_motion_rad_s == 0.0 {
+        return [0.0; 3];
+    }
+    let hf = hill_frame(mean_motion_rad_s, tick, stage_fraction, dt);
+    let dot = vec_dot(&hf.e_r_i, position_i);
+    let n2 = mean_motion_rad_s * mean_motion_rad_s;
+    [
+        n2 * (3.0 * hf.e_r_i[0] * dot - position_i[0]),
+        n2 * (3.0 * hf.e_r_i[1] * dot - position_i[1]),
+        n2 * (3.0 * hf.e_r_i[2] * dot - position_i[2]),
+    ]
 }
 
 /// Evaluates the target docking frame `D` pose and angular velocity at stage
@@ -92,6 +119,116 @@ pub fn cw_inertial_accel(
 /// - `R_ID(t) = R_IH(t) * Rot(tumble_axis_h, tumble_rate_rad_s * t) * R_HD0`.
 /// - `omega_D^D = R_ID(t)^T * (n * e_N^I + R_IH(t) * (tumble_axis_h * tumble_rate_rad_s))`.
 pub fn target_pose(motion: &TargetMotion, tick: u64, stage_fraction: f64, dt: f64) -> TargetPose {
-    let _ = (motion, tick, stage_fraction, dt);
-    todo!("order 2.2: implement target_pose")
+    let n = if motion.orbital_dynamics {
+        motion.mean_motion_rad_s
+    } else {
+        0.0
+    };
+    let t = (tick as f64 + stage_fraction) * dt;
+    let hf = hill_frame(n, tick, stage_fraction, dt);
+
+    let axis_norm = vec_norm(&motion.tumble_axis_h);
+    let (q_tumble_h, omega_tumble_h) =
+        if motion.tumble_rate_rad_s == 0.0 || axis_norm == 0.0 || !axis_norm.is_finite() {
+            ([1.0, 0.0, 0.0, 0.0], [0.0; 3])
+        } else {
+            let unit_axis = vec_scale(&motion.tumble_axis_h, 1.0 / axis_norm);
+            (
+                quat_from_axis_angle(&unit_axis, motion.tumble_rate_rad_s * t),
+                vec_scale(&unit_axis, motion.tumble_rate_rad_s),
+            )
+        };
+
+    let q_d_to_h = quat_mul(&q_tumble_h, &Q_D_TO_H0);
+    let attitude_d_to_i = quat_normalize(&quat_mul(&hf.q_h_to_i, &q_d_to_h));
+    let omega_d_in_i = vec_add(&hf.omega_h_in_i, &quat_rotate(&hf.q_h_to_i, &omega_tumble_h));
+    let omega_d_in_d = quat_rotate_inv(&attitude_d_to_i, &omega_d_in_i);
+
+    TargetPose {
+        position_i: [0.0; 3],
+        velocity_i: [0.0; 3],
+        attitude_d_to_i,
+        omega_d_in_d,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use spacebench_core::{DT, PLACEHOLDER_VEHICLE, State, Wrench, step_with_env};
+
+    fn close(a: f64, b: f64, tol: f64) {
+        assert!(
+            (a - b).abs() <= tol,
+            "expected {a} to be within {tol} of {b}"
+        );
+    }
+
+    #[test]
+    fn nominal_d_to_h_maps_axes_to_t_n_r() {
+        let motion = TargetMotion {
+            orbital_dynamics: false,
+            mean_motion_rad_s: 0.0,
+            tumble_axis_h: [0.0, 0.0, 1.0],
+            tumble_rate_rad_s: 0.0,
+        };
+        let tp = target_pose(&motion, 0, 0.0, DT);
+        // At t = 0, H == I, so D axes in I are x_D = +T = [0,1,0], y_D = +N = [0,0,1], z_D = +R = [1,0,0].
+        let xd = quat_rotate(&tp.attitude_d_to_i, &[1.0, 0.0, 0.0]);
+        let yd = quat_rotate(&tp.attitude_d_to_i, &[0.0, 1.0, 0.0]);
+        let zd = quat_rotate(&tp.attitude_d_to_i, &[0.0, 0.0, 1.0]);
+        close(xd[1], 1.0, 1e-15);
+        close(yd[2], 1.0, 1e-15);
+        close(zd[0], 1.0, 1e-15);
+    }
+
+    /// Closed-form CW free-drift solution in Hill frame H:
+    /// For initial Hill state R(0) = R0, T(0) = T0, N(0) = N0, R'(0) = vR, T'(0) = vT, N'(0) = vN:
+    /// R(t) = (4 - 3 cos nt) R0 + (sin nt / n) vR + (2/n)(1 - cos nt) vT
+    /// T(t) = 6(sin nt - nt) R0 + T0 - (2/n)(1 - cos nt) vR + (1/n)(4 sin nt - 3 nt) vT
+    /// N(t) = N0 cos nt + (vN / n) sin nt
+    #[test]
+    fn inertial_cw_accel_matches_closed_form_hill_solution() {
+        let n = PROVISIONAL_ORBIT_MEAN_MOTION_RAD_S;
+        let r0 = 15.0_f64;
+        let t0 = -250.0_f64;
+        let n0 = 8.0_f64;
+        let vr0 = 0.05_f64;
+        let vt0 = -0.02_f64;
+        let vn0 = -0.03_f64;
+
+        // At t = 0, H == I and omega_H = [0, 0, n], so v_I = v_H + omega_H x r_H.
+        let mut state = State {
+            tick: 0,
+            position: [r0, t0, n0],
+            velocity: [vr0 - n * t0, vt0 + n * r0, vn0],
+            attitude: [1.0, 0.0, 0.0, 0.0],
+            angular_velocity: [0.0; 3],
+        };
+        let zero = Wrench {
+            force: [0.0; 3],
+            torque: [0.0; 3],
+        };
+        let ticks = 4000_u64; // 20 s
+        for _ in 0..ticks {
+            state = step_with_env(&PLACEHOLDER_VEHICLE, &state, &zero, DT, |tick, frac, x, _| {
+                cw_inertial_accel(n, tick, frac, DT, x)
+            });
+        }
+        let t = (ticks as f64) * DT;
+        let hf = hill_frame(n, ticks, 0.0, DT);
+        let r_h = quat_rotate_inv(&hf.q_h_to_i, &state.position);
+
+        let nt = n * t;
+        let c = libm::cos(nt);
+        let s = libm::sin(nt);
+        let r_exact = (4.0 - 3.0 * c) * r0 + (s / n) * vr0 + (2.0 / n) * (1.0 - c) * vt0;
+        let t_exact = 6.0 * (s - nt) * r0 + t0 - (2.0 / n) * (1.0 - c) * vr0
+            + (1.0 / n) * (4.0 * s - 3.0 * nt) * vt0;
+        let n_exact = n0 * c + (vn0 / n) * s;
+
+        close(r_h[0], r_exact, 1e-6);
+        close(r_h[1], t_exact, 1e-6);
+        close(r_h[2], n_exact, 1e-6);
+    }
 }
