@@ -63,29 +63,100 @@ pub fn validate_command(
     min_pulse_ticks: u32,
     max_turn_ticks: u32,
 ) -> Result<u32, CommandError> {
-    let _ = (cmd, min_pulse_ticks, max_turn_ticks);
-    todo!("order 2.4: implement validate_command")
+    let mut max_on: u32 = 0;
+    for (jet, &ticks) in cmd.on_ticks.iter().enumerate() {
+        if ticks > 0 && ticks < min_pulse_ticks {
+            return Err(CommandError::PulseBelowMinimum {
+                jet: jet as u8,
+                ticks,
+            });
+        }
+        if ticks > max_on {
+            max_on = ticks;
+        }
+    }
+    let Some(total_ticks) = max_on.checked_add(cmd.coast_ticks) else {
+        return Err(CommandError::DurationOverflow);
+    };
+    if total_ticks == 0 {
+        return Err(CommandError::ZeroDuration);
+    }
+    if total_ticks > max_turn_ticks {
+        return Err(CommandError::ExceedsTurnCap {
+            total_ticks,
+            cap_ticks: max_turn_ticks,
+        });
+    }
+    Ok(total_ticks)
 }
 
 /// Returns the 16-bit requested firing mask at tick offset `offset_tick`
 /// within the current turn (`bit i = 1` iff `offset_tick < cmd.on_ticks[i]`).
 pub fn requested_mask_at(cmd: &Command, offset_tick: u32) -> u32 {
-    let _ = (cmd, offset_tick);
-    todo!("order 2.4: implement requested_mask_at")
+    let mut mask: u32 = 0;
+    for (i, &ticks) in cmd.on_ticks.iter().enumerate() {
+        if offset_tick < ticks {
+            mask |= 1_u32 << i;
+        }
+    }
+    mask
 }
 
 /// Applies physical actuator faults to a requested mask:
 /// `(requested_mask & !faults.failed_off_mask) | faults.stuck_on_mask`.
 /// A stuck-on thruster fires on every tick, including during coasts.
 pub fn apply_faults(requested_mask: u32, faults: &FaultState) -> u32 {
-    let _ = (requested_mask, faults);
-    todo!("order 2.4: implement apply_faults")
+    let valid_bits = (1_u32 << NUM_THRUSTERS) - 1;
+    ((requested_mask & !faults.failed_off_mask) | faults.stuck_on_mask) & valid_bits
 }
 
 /// Computes actual delivered impulse (N s) over one tick of duration `dt` for
 /// all thrusters active in `actual_mask`, charging both steering and any
 /// stuck-on / counterburn jets.
 pub fn tick_impulse_n_s(thrusters: &[Thruster; NUM_THRUSTERS], actual_mask: u32, dt: f64) -> f64 {
-    let _ = (thrusters, actual_mask, dt);
-    todo!("order 2.4: implement tick_impulse_n_s")
+    let mut total = 0.0_f64;
+    for (i, t) in thrusters.iter().enumerate() {
+        if ((actual_mask >> i) & 1) != 0 {
+            total += t.force * dt;
+        }
+    }
+    total
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use spacebench_core::{DT, PLACEHOLDER_THRUSTERS};
+
+    #[test]
+    fn validate_command_respects_frozen_error_precedence() {
+        // PulseBelowMinimum beats DurationOverflow and ExceedsTurnCap.
+        let mut cmd = Command {
+            on_ticks: [0; NUM_THRUSTERS],
+            coast_ticks: u32::MAX,
+        };
+        cmd.on_ticks[3] = 2;
+        cmd.on_ticks[5] = 1;
+        assert_eq!(
+            validate_command(&cmd, MIN_PULSE_TICKS, PROVISIONAL_MAX_TURN_TICKS),
+            Err(CommandError::PulseBelowMinimum { jet: 3, ticks: 2 })
+        );
+
+        let cmd_zero = Command::default();
+        assert_eq!(
+            validate_command(&cmd_zero, MIN_PULSE_TICKS, PROVISIONAL_MAX_TURN_TICKS),
+            Err(CommandError::ZeroDuration)
+        );
+    }
+
+    #[test]
+    fn apply_faults_fires_stuck_on_during_coast_and_blocks_failed_off() {
+        let faults = FaultState {
+            failed_off_mask: 1 << 2,
+            stuck_on_mask: 1 << 9,
+        };
+        assert_eq!(apply_faults((1 << 2) | (1 << 0), &faults), (1 << 0) | (1 << 9));
+        assert_eq!(apply_faults(0, &faults), 1 << 9);
+        assert!((tick_impulse_n_s(&PLACEHOLDER_THRUSTERS, 1 << 9, DT) - 2.0).abs() < 1e-12);
+    }
 }

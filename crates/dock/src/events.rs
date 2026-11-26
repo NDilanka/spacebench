@@ -106,8 +106,15 @@ pub fn classify_zone(
     range_m: f64,
     station_center_dist_m: f64,
 ) -> Zone {
-    let _ = (geometry, holds, range_m, station_center_dist_m);
-    todo!("order 2.4: implement classify_zone")
+    if station_center_dist_m > geometry.keep_out_sphere_radius_m {
+        Zone::OuterApproach
+    } else if range_m > holds[1].range_m {
+        Zone::KeepOutCorridor
+    } else if range_m > holds[2].range_m {
+        Zone::NearField
+    } else {
+        Zone::Terminal
+    }
 }
 
 /// Advances settled hold-point dwell counters by one tick, returning
@@ -126,6 +133,25 @@ pub fn update_holds(
     lateral_offset_m: f64,
     speed_m_s: f64,
 ) -> Option<u8> {
-    let _ = (latches, rules, range_m, lateral_offset_m, speed_m_s);
-    todo!("order 2.4: implement update_holds")
+    let mut newly_earned: Option<u8> = None;
+    for (i, rule) in rules.iter().enumerate() {
+        if latches.holds_completed[i] {
+            continue;
+        }
+        let in_box = (range_m - rule.range_m).abs() <= rule.range_tol_m
+            && lateral_offset_m <= rule.max_lateral_offset_m
+            && speed_m_s <= rule.max_speed_m_s;
+        if in_box {
+            latches.hold_dwell_ticks[i] = latches.hold_dwell_ticks[i].saturating_add(1);
+            if latches.hold_dwell_ticks[i] >= rule.dwell_ticks {
+                latches.holds_completed[i] = true;
+                if newly_earned.is_none() {
+                    newly_earned = Some(i as u8);
+                }
+            }
+        } else {
+            latches.hold_dwell_ticks[i] = 0;
+        }
+    }
+    newly_earned
 }
