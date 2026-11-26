@@ -49,9 +49,29 @@
 //!   `measurement_tick < tick`.
 
 use crate::events::{InterruptReason, Zone};
+use crate::frames::{
+    quat_from_axis_angle, quat_mul, quat_normalize, quat_rotate, quat_rotate_inv, quat_to_euler_321,
+    relative_ring_kinematics, vec_add, vec_norm, vec_sub,
+};
+use crate::geometry::corridor_margin_m;
 use crate::orbit::{HillFrame, TargetPose};
-use crate::scenario::PublicBrief;
-use spacebench_core::{State, Vec3};
+use crate::scenario::{PublicBrief, standard_normal};
+use spacebench_core::{Mat3, State, Vec3, thruster_wrench};
+
+const RAD_TO_DEG: f64 = 180.0 / core::f64::consts::PI;
+const DEG_TO_RAD: f64 = core::f64::consts::PI / 180.0;
+
+/// Causal alpha-beta nav filter gains on noisy tiers (10 Hz cadence).
+const NAV_ALPHA_POS: f64 = 0.55;
+const NAV_BETA_POS: f64 = 0.18;
+const NAV_ALPHA_ATT: f64 = 0.55;
+const NAV_BETA_ATT: f64 = 0.18;
+
+/// Threshold for observable gyro-vs-commanded rate-change mismatch (rad/s per 0.1 s).
+const ACTUATOR_MISMATCH_RAD_S: f64 = 0.0008;
+
+/// Consecutive mismatched sensor intervals required to raise `actuator_alarm`.
+const ACTUATOR_MISMATCH_DEBOUNCE: u32 = 3;
 
 /// Madonna et al. Table 3 lateral lidar noise intercept `a_perp` (m).
 pub const MADONNA_LATERAL_A_M: f64 = 0.000_750_2;
@@ -256,8 +276,33 @@ pub struct SensorState {
 impl SensorState {
     /// Creates an uninitialized [`SensorState`] seeded with `sensor_seed`.
     pub fn new(sensor_seed: u64) -> Self {
-        let _ = sensor_seed;
-        todo!("order 2.3: implement SensorState::new")
+        Self {
+            rng: sensor_seed,
+            cached_nav: CachedNavMeasurement {
+                measurement_tick: 0,
+                valid: false,
+                range_m: 0.0,
+                lateral_offset_d_m: [0.0; 2],
+                closing_speed_m_s: 0.0,
+                lateral_velocity_d_m_s: [0.0; 2],
+                roll_deg: 0.0,
+                pitch_deg: 0.0,
+                yaw_deg: 0.0,
+                rel_rate_body_deg_s: [0.0; 3],
+                body_gyro_deg_s: [0.0; 3],
+                hill_basis_in_body: None,
+                measured_corridor_margin_m: 0.0,
+                actuator_alarm: false,
+            },
+            nav_d_m: [0.0; 3],
+            nav_u_m_s: [0.0; 3],
+            nav_euler_deg: [0.0; 3],
+            nav_rel_rate_deg_s: [0.0; 3],
+            nav_initialized: false,
+            prev_gyro_rad_s: [0.0; 3],
+            expected_delta_omega_rad_s: [0.0; 3],
+            actuator_mismatch_streak: 0,
+        }
     }
 }
 
@@ -275,15 +320,56 @@ pub struct SensorSampleInput<'a> {
 /// Computes Madonna et al. Tables 3 & 4 `(sigma_perp_m, sigma_parallel_m)` at
 /// `range_m` with `R_eff = max(range_m, MADONNA_MIN_RANGE_FLOOR_M)` via `libm::pow`.
 pub fn lidar_sigmas_m(range_m: f64) -> (f64, f64) {
-    let _ = range_m;
-    todo!("order 2.3: implement lidar_sigmas_m")
+    let r_eff = if range_m > MADONNA_MIN_RANGE_FLOOR_M {
+        range_m
+    } else {
+        MADONNA_MIN_RANGE_FLOOR_M
+    };
+    let sigma_perp = MADONNA_LATERAL_A_M + MADONNA_LATERAL_B * r_eff;
+    let sigma_parallel = MADONNA_LOS_A_M + MADONNA_LOS_B_M * libm::pow(r_eff, MADONNA_LOS_EXP);
+    (sigma_perp, sigma_parallel)
 }
 
 /// Quantizes `value` to the nearest integer multiple of positive `quantum`
 /// using `libm::round`, turning `-0.0` into `+0.0`.
 pub fn quantize(value: f64, quantum: f64) -> f64 {
-    let _ = (value, quantum);
-    todo!("order 2.3: implement quantize")
+    if !value.is_finite() || !quantum.is_finite() || quantum <= 0.0 {
+        return 0.0;
+    }
+    let q = libm::round(value / quantum) * quantum;
+    if q == 0.0 { 0.0 } else { q }
+}
+
+fn invert3(m: &Mat3) -> Mat3 {
+    let c00 = m[1][1] * m[2][2] - m[1][2] * m[2][1];
+    let c01 = -(m[1][0] * m[2][2] - m[1][2] * m[2][0]);
+    let c02 = m[1][0] * m[2][1] - m[1][1] * m[2][0];
+    let c10 = -(m[0][1] * m[2][2] - m[0][2] * m[2][1]);
+    let c11 = m[0][0] * m[2][2] - m[0][2] * m[2][0];
+    let c12 = -(m[0][0] * m[2][1] - m[0][1] * m[2][0]);
+    let c20 = m[0][1] * m[1][2] - m[0][2] * m[1][1];
+    let c21 = -(m[0][0] * m[1][2] - m[0][2] * m[1][0]);
+    let c22 = m[0][0] * m[1][1] - m[0][1] * m[1][0];
+    let det = m[0][0] * c00 + m[0][1] * c01 + m[0][2] * c02;
+    if !det.is_finite() || det == 0.0 {
+        return [[0.0; 3]; 3];
+    }
+    let inv_det = 1.0 / det;
+    [
+        [c00 * inv_det, c10 * inv_det, c20 * inv_det],
+        [c01 * inv_det, c11 * inv_det, c21 * inv_det],
+        [c02 * inv_det, c12 * inv_det, c22 * inv_det],
+    ]
+}
+
+fn wrap_deg(mut deg: f64) -> f64 {
+    while deg > 180.0 {
+        deg -= 360.0;
+    }
+    while deg <= -180.0 {
+        deg += 360.0;
+    }
+    deg
 }
 
 /// Accumulates one tick's nominal expected body angular-rate change (rad/s)
@@ -296,8 +382,15 @@ pub fn accumulate_expected_rate_change(
     requested_mask: u32,
     dt: f64,
 ) {
-    let _ = (sensor, brief, requested_mask, dt);
-    todo!("order 2.3: implement accumulate_expected_rate_change")
+    if requested_mask == 0 {
+        return;
+    }
+    let w = thruster_wrench(&brief.nominal_thrusters, requested_mask);
+    let inv_i = invert3(&brief.nominal_inertia_kg_m2);
+    for (k, row) in inv_i.iter().enumerate() {
+        let alpha_k = row[0] * w.torque[0] + row[1] * w.torque[1] + row[2] * w.torque[2];
+        sensor.expected_delta_omega_rad_s[k] += alpha_k * dt;
+    }
 }
 
 /// Updates `sensor.cached_nav`, causal navigation filter, and observable
@@ -307,8 +400,180 @@ pub fn accumulate_expected_rate_change(
 /// Resets `sensor.expected_delta_omega_rad_s` to `[0.0; 3]` after updating the
 /// mismatch detector.
 pub fn update_sensors(sensor: &mut SensorState, input: &SensorSampleInput<'_>) {
-    let _ = (sensor, input);
-    todo!("order 2.3: implement update_sensors")
+    let brief = input.brief;
+    let prec = &brief.display_precision;
+    let kin = relative_ring_kinematics(
+        input.truth_state,
+        &brief.geometry.chaser_ring_body_m,
+        input.target_pose,
+        &brief.geometry.target_ring_in_d_m,
+    );
+    let euler = quat_to_euler_321(&kin.q_rel_body_to_d);
+    let dt_sample = (brief.sensor_period_ticks as f64) * brief.dt_s;
+
+    let meas_gyro_rad_s = if brief.idealised {
+        sensor.nav_d_m = kin.d_ring_d;
+        sensor.nav_u_m_s = kin.u_ring_d;
+        sensor.nav_euler_deg = [
+            euler.roll_rad * RAD_TO_DEG,
+            euler.pitch_rad * RAD_TO_DEG,
+            euler.yaw_rad * RAD_TO_DEG,
+        ];
+        sensor.nav_rel_rate_deg_s = [
+            kin.omega_rel_body[0] * RAD_TO_DEG,
+            kin.omega_rel_body[1] * RAD_TO_DEG,
+            kin.omega_rel_body[2] * RAD_TO_DEG,
+        ];
+        input.truth_state.angular_velocity
+    } else {
+        let true_range = -kin.d_ring_d[0];
+        let (sigma_perp, sigma_par) = lidar_sigmas_m(true_range);
+        let meas_d = [
+            kin.d_ring_d[0] + sigma_par * standard_normal(&mut sensor.rng),
+            kin.d_ring_d[1] + sigma_perp * standard_normal(&mut sensor.rng),
+            kin.d_ring_d[2] + sigma_perp * standard_normal(&mut sensor.rng),
+        ];
+        let meas_euler_deg = [
+            wrap_deg(
+                euler.roll_rad * RAD_TO_DEG
+                    + MADONNA_ATTITUDE_SIGMA_DEG * standard_normal(&mut sensor.rng),
+            ),
+            wrap_deg(
+                euler.pitch_rad * RAD_TO_DEG
+                    + MADONNA_ATTITUDE_SIGMA_DEG * standard_normal(&mut sensor.rng),
+            ),
+            wrap_deg(
+                euler.yaw_rad * RAD_TO_DEG
+                    + MADONNA_ATTITUDE_SIGMA_DEG * standard_normal(&mut sensor.rng),
+            ),
+        ];
+        let meas_gyro_deg_s = [
+            input.truth_state.angular_velocity[0] * RAD_TO_DEG
+                + PROVISIONAL_GYRO_SIGMA_DEG_S * standard_normal(&mut sensor.rng),
+            input.truth_state.angular_velocity[1] * RAD_TO_DEG
+                + PROVISIONAL_GYRO_SIGMA_DEG_S * standard_normal(&mut sensor.rng),
+            input.truth_state.angular_velocity[2] * RAD_TO_DEG
+                + PROVISIONAL_GYRO_SIGMA_DEG_S * standard_normal(&mut sensor.rng),
+        ];
+
+        if !sensor.nav_initialized {
+            sensor.nav_d_m = meas_d;
+            sensor.nav_u_m_s = [0.0; 3];
+            sensor.nav_euler_deg = meas_euler_deg;
+            sensor.nav_rel_rate_deg_s = [0.0; 3];
+        } else {
+            for k in 0..3 {
+                let d_pred = sensor.nav_d_m[k] + sensor.nav_u_m_s[k] * dt_sample;
+                let res_d = meas_d[k] - d_pred;
+                sensor.nav_d_m[k] = d_pred + NAV_ALPHA_POS * res_d;
+                sensor.nav_u_m_s[k] += (NAV_BETA_POS / dt_sample) * res_d;
+
+                let e_pred = sensor.nav_euler_deg[k] + sensor.nav_rel_rate_deg_s[k] * dt_sample;
+                let res_e = wrap_deg(meas_euler_deg[k] - e_pred);
+                sensor.nav_euler_deg[k] = wrap_deg(e_pred + NAV_ALPHA_ATT * res_e);
+                sensor.nav_rel_rate_deg_s[k] += (NAV_BETA_ATT / dt_sample) * res_e;
+            }
+        }
+
+        [
+            meas_gyro_deg_s[0] * DEG_TO_RAD,
+            meas_gyro_deg_s[1] * DEG_TO_RAD,
+            meas_gyro_deg_s[2] * DEG_TO_RAD,
+        ]
+    };
+
+    // Measurement-driven observable actuator alarm (never reads FaultState or actual_mask).
+    if sensor.nav_initialized {
+        let obs_dw = vec_sub(&meas_gyro_rad_s, &sensor.prev_gyro_rad_s);
+        let mismatch = vec_norm(&vec_sub(&obs_dw, &sensor.expected_delta_omega_rad_s));
+        if mismatch > ACTUATOR_MISMATCH_RAD_S {
+            sensor.actuator_mismatch_streak = sensor.actuator_mismatch_streak.saturating_add(1);
+        } else {
+            sensor.actuator_mismatch_streak = 0;
+        }
+    }
+    sensor.prev_gyro_rad_s = meas_gyro_rad_s;
+    sensor.expected_delta_omega_rad_s = [0.0; 3];
+    sensor.nav_initialized = true;
+
+    let actuator_alarm = sensor.actuator_mismatch_streak >= ACTUATOR_MISMATCH_DEBOUNCE;
+
+    let hill_basis_in_body = if brief.orbital_dynamics {
+        input.hill_frame.map(|hf| {
+            let mut er = quat_rotate_inv(&input.truth_state.attitude, &hf.e_r_i);
+            let mut en = quat_rotate_inv(&input.truth_state.attitude, &hf.e_n_i);
+            if !brief.idealised {
+                let s = MADONNA_ATTITUDE_SIGMA_DEG * DEG_TO_RAD;
+                let qx = quat_from_axis_angle(&[1.0, 0.0, 0.0], s * standard_normal(&mut sensor.rng));
+                let qy = quat_from_axis_angle(&[0.0, 1.0, 0.0], s * standard_normal(&mut sensor.rng));
+                let qz = quat_from_axis_angle(&[0.0, 0.0, 1.0], s * standard_normal(&mut sensor.rng));
+                let q_err = quat_normalize(&quat_mul(&qz, &quat_mul(&qy, &qx)));
+                er = quat_rotate(&q_err, &er);
+                en = quat_rotate(&q_err, &en);
+            }
+            HillBasisBody {
+                e_r_body: [
+                    quantize(er[0], prec.unit_vec_quantum),
+                    quantize(er[1], prec.unit_vec_quantum),
+                    quantize(er[2], prec.unit_vec_quantum),
+                ],
+                e_n_body: [
+                    quantize(en[0], prec.unit_vec_quantum),
+                    quantize(en[1], prec.unit_vec_quantum),
+                    quantize(en[2], prec.unit_vec_quantum),
+                ],
+            }
+        })
+    } else {
+        None
+    };
+
+    // Corridor margin computed strictly from measured position/attitude (never raw truth).
+    let q_meas_rel = quat_normalize(&quat_mul(
+        &quat_from_axis_angle(&[0.0, 0.0, 1.0], sensor.nav_euler_deg[2] * DEG_TO_RAD),
+        &quat_mul(
+            &quat_from_axis_angle(&[0.0, 1.0, 0.0], sensor.nav_euler_deg[1] * DEG_TO_RAD),
+            &quat_from_axis_angle(&[1.0, 0.0, 0.0], sensor.nav_euler_deg[0] * DEG_TO_RAD),
+        ),
+    ));
+    let meas_ring_from_station = vec_add(&brief.geometry.target_ring_in_d_m, &sensor.nav_d_m);
+    let meas_com_from_station = vec_sub(
+        &meas_ring_from_station,
+        &quat_rotate(&q_meas_rel, &brief.geometry.chaser_ring_body_m),
+    );
+    let meas_com_dist = vec_norm(&meas_com_from_station);
+    let raw_margin = corridor_margin_m(&brief.geometry, &sensor.nav_d_m, meas_com_dist);
+
+    sensor.cached_nav = CachedNavMeasurement {
+        measurement_tick: input.truth_state.tick,
+        valid: true,
+        range_m: quantize(-sensor.nav_d_m[0], prec.pos_m_quantum),
+        lateral_offset_d_m: [
+            quantize(sensor.nav_d_m[1], prec.pos_m_quantum),
+            quantize(sensor.nav_d_m[2], prec.pos_m_quantum),
+        ],
+        closing_speed_m_s: quantize(sensor.nav_u_m_s[0], prec.vel_m_s_quantum),
+        lateral_velocity_d_m_s: [
+            quantize(sensor.nav_u_m_s[1], prec.vel_m_s_quantum),
+            quantize(sensor.nav_u_m_s[2], prec.vel_m_s_quantum),
+        ],
+        roll_deg: quantize(sensor.nav_euler_deg[0], prec.angle_deg_quantum),
+        pitch_deg: quantize(sensor.nav_euler_deg[1], prec.angle_deg_quantum),
+        yaw_deg: quantize(sensor.nav_euler_deg[2], prec.angle_deg_quantum),
+        rel_rate_body_deg_s: [
+            quantize(sensor.nav_rel_rate_deg_s[0], prec.rate_deg_s_quantum),
+            quantize(sensor.nav_rel_rate_deg_s[1], prec.rate_deg_s_quantum),
+            quantize(sensor.nav_rel_rate_deg_s[2], prec.rate_deg_s_quantum),
+        ],
+        body_gyro_deg_s: [
+            quantize(meas_gyro_rad_s[0] * RAD_TO_DEG, prec.rate_deg_s_quantum),
+            quantize(meas_gyro_rad_s[1] * RAD_TO_DEG, prec.rate_deg_s_quantum),
+            quantize(meas_gyro_rad_s[2] * RAD_TO_DEG, prec.rate_deg_s_quantum),
+        ],
+        hill_basis_in_body,
+        measured_corridor_margin_m: quantize(raw_margin, prec.pos_m_quantum),
+        actuator_alarm,
+    };
 }
 
 /// Pure read assembling a [`PilotDisplay`] from cached navigation measurements
@@ -318,6 +583,89 @@ pub fn build_display(
     brief: &PublicBrief,
     meta: &DisplayMetadata,
 ) -> PilotDisplay {
-    let _ = (sensor, brief, meta);
-    todo!("order 2.3: implement build_display")
+    let nav = &sensor.cached_nav;
+    PilotDisplay {
+        tick: meta.tick,
+        measurement_tick: nav.measurement_tick,
+        idealised: brief.idealised,
+        valid: nav.valid,
+        range_m: nav.range_m,
+        lateral_offset_d_m: nav.lateral_offset_d_m,
+        closing_speed_m_s: nav.closing_speed_m_s,
+        lateral_velocity_d_m_s: nav.lateral_velocity_d_m_s,
+        roll_deg: nav.roll_deg,
+        pitch_deg: nav.pitch_deg,
+        yaw_deg: nav.yaw_deg,
+        rel_rate_body_deg_s: nav.rel_rate_body_deg_s,
+        body_gyro_deg_s: nav.body_gyro_deg_s,
+        hill_basis_in_body: nav.hill_basis_in_body,
+        remaining_impulse_n_s: quantize(
+            meta.remaining_impulse_n_s,
+            brief.display_precision.impulse_n_s_quantum,
+        ),
+        holds_completed: meta.holds_completed,
+        zone: meta.zone,
+        measured_corridor_margin_m: nav.measured_corridor_margin_m,
+        last_turn_ticks: meta.last_turn_ticks,
+        last_interrupt: meta.last_interrupt,
+        actuator_alarm: nav.actuator_alarm,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::orbit::{hill_frame, target_pose};
+    use crate::scenario::{Tier, generate_scenario};
+    use spacebench_core::DT;
+
+    #[test]
+    fn madonna_sigmas_match_table3_at_10m_and_stay_positive_at_contact() {
+        let (sp10, sl10) = lidar_sigmas_m(10.0);
+        // About 5.85 mm lateral and 33.5 mm LOS at 10 m.
+        assert!((sp10 - 0.005_845_2).abs() < 1e-6, "sp10={sp10}");
+        assert!((sl10 - 0.033_525).abs() < 1e-3, "sl10={sl10}");
+
+        let (sp0, sl0) = lidar_sigmas_m(0.0);
+        assert!(sp0 > 0.001 && sl0 > 0.005);
+    }
+
+    #[test]
+    fn quantize_normalizes_negative_zero_to_positive_zero() {
+        let q = quantize(-1e-9, 1e-4);
+        assert_eq!(q.to_bits(), 0.0_f64.to_bits());
+    }
+
+    #[test]
+    fn build_display_is_pure_and_reflects_live_metadata_with_stale_measurement_tick() {
+        let sc = generate_scenario(Tier::Tier6, 7);
+        let mut sensor = SensorState::new(sc.sensor_seed);
+        let tp0 = target_pose(&sc.target_motion, 0, 0.0, DT);
+        let hf0 = hill_frame(sc.target_motion.mean_motion_rad_s, 0, 0.0, DT);
+        update_sensors(
+            &mut sensor,
+            &SensorSampleInput {
+                brief: &sc.brief,
+                truth_state: &sc.initial_state,
+                target_pose: &tp0,
+                hill_frame: Some(&hf0),
+            },
+        );
+        let rng_after = sensor.rng;
+        let meta = DisplayMetadata {
+            tick: 7,
+            remaining_impulse_n_s: 349_986.4,
+            holds_completed: [true, false, false],
+            zone: Zone::OuterApproach,
+            last_turn_ticks: 7,
+            last_interrupt: InterruptReason::Completed,
+        };
+        let d1 = build_display(&sensor, &sc.brief, &meta);
+        let d2 = build_display(&sensor, &sc.brief, &meta);
+        assert_eq!(d1, d2);
+        assert_eq!(sensor.rng, rng_after);
+        assert_eq!(d1.tick, 7);
+        assert_eq!(d1.measurement_tick, 0);
+        assert!(d1.hill_basis_in_body.is_some());
+    }
 }
