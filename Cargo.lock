@@ -28,4 +28,5 @@ name = "spacebench-wasm"
 version = "0.0.0"
 dependencies = [
  "spacebench-core",
+ "spacebench-dock",
 ]

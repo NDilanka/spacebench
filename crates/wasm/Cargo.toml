@@ -11,3 +11,4 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 spacebench-core = { path = "../core" }
+spacebench-dock = { path = "../dock" }
