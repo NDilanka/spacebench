@@ -248,8 +248,7 @@ fn earliest_com_sphere_overlap(
     let tp1 = target_pose(target_motion, prev_state.tick, 1.0, dt);
     let p0 = vec_sub(&prev_state.position, &tp0.position_i);
     let p1 = vec_sub(&next_state.position, &tp1.position_i);
-    let c = vec_dot(&p0, &p0) - r2;
-    if c <= 0.0 {
+    if vec_dot(&p0, &p0) <= r2 {
         return Some(0.0);
     }
     let dp = vec_sub(&p1, &p0);
@@ -257,17 +256,31 @@ fn earliest_com_sphere_overlap(
     if a == 0.0 {
         return None;
     }
-    let b = vec_dot(&p0, &dp);
-    let disc = b * b - a * c;
-    if disc < 0.0 {
+    // Use orthogonal closest-approach decomposition around the unconstrained
+    // minimizer f_min = -dot(p0, dp) / dot(dp, dp) so exact grazing tangencies
+    // never suffer catastrophic cancellation from b^2 - a * (|p0|^2 - r^2).
+    let f_min = -vec_dot(&p0, &dp) / a;
+    if f_min <= 0.0 {
         return None;
     }
-    let f_hit = (-b - libm::sqrt(disc)) / a;
-    if (0.0..=1.0).contains(&f_hit) {
-        Some(f_hit)
-    } else {
-        None
+    let f_clamped = if f_min < 1.0 { f_min } else { 1.0 };
+    let closest = [
+        p0[0] + f_clamped * dp[0],
+        p0[1] + f_clamped * dp[1],
+        p0[2] + f_clamped * dp[2],
+    ];
+    if vec_dot(&closest, &closest) > r2 {
+        return None;
     }
+    let p_min = [
+        p0[0] + f_min * dp[0],
+        p0[1] + f_min * dp[1],
+        p0[2] + f_min * dp[2],
+    ];
+    let d_min_sq = vec_dot(&p_min, &p_min);
+    let margin_sq = if r2 > d_min_sq { r2 - d_min_sq } else { 0.0 };
+    let f_entry = f_min - libm::sqrt(margin_sq / a);
+    Some(f_entry.clamp(0.0, 1.0))
 }
 
 fn min_opt(a: Option<f64>, b: Option<f64>) -> Option<f64> {
@@ -449,15 +462,16 @@ mod tests {
     fn analytic_com_sphere_catches_mid_tick_tangency() {
         let tm = static_target();
         let geom = DockGeometry {
+            chaser_ring_body_m: [0.0, 0.0, 0.0],
             corridor_terminal_radius_m: 15.0,
             ..DEFAULT_GEOMETRY
         };
         let hull_sum = geom.chaser_hull_radius_m + geom.station_hull_radius_m;
-        // Chord inside the wide test corridor passing strictly through the hull
-        // sphere around f = 0.5 with safe endpoints (dist = sqrt(6.45^2 + 2^2) > 6.5).
+        // Exact off-grid grazing tangency at f = 0.3 (not on the 8-interval grid k/8):
+        // [-6.5, -0.3, 0] -> [-6.5, 0.7, 0] touches radius 6.5 m at f = 0.3.
         let tp = target_pose(&tm, 0, 0.0, DT);
-        let p0 = crate::frames::quat_rotate(&tp.attitude_d_to_i, &[-hull_sum + 0.05, -2.0, 0.0]);
-        let p1 = crate::frames::quat_rotate(&tp.attitude_d_to_i, &[-hull_sum + 0.05, 2.0, 0.0]);
+        let p0 = crate::frames::quat_rotate(&tp.attitude_d_to_i, &[-hull_sum, -0.3, 0.0]);
+        let p1 = crate::frames::quat_rotate(&tp.attitude_d_to_i, &[-hull_sum, 0.7, 0.0]);
         let s0 = State {
             tick: 0,
             position: p0,
@@ -470,9 +484,24 @@ mod tests {
             position: p1,
             ..s0
         };
-        assert!(matches!(
-            sweep_tick(&geom, &s0, &s1, &tm, DT),
-            SweepHit::HullCollision { .. }
-        ));
+        match sweep_tick(&geom, &s0, &s1, &tm, DT) {
+            SweepHit::HullCollision { fraction } => {
+                assert!((fraction - 0.3).abs() < 1e-12, "fraction={fraction}");
+            }
+            other => panic!("expected exact tangent HullCollision at f=0.3, got {other:?}"),
+        }
+
+        // Nearby miss outside the hull sphere by 1e-6 m must not trigger a false hit.
+        let pm0 = crate::frames::quat_rotate(&tp.attitude_d_to_i, &[-(hull_sum + 1e-6), -0.3, 0.0]);
+        let pm1 = crate::frames::quat_rotate(&tp.attitude_d_to_i, &[-(hull_sum + 1e-6), 0.7, 0.0]);
+        let sm0 = State {
+            position: pm0,
+            ..s0
+        };
+        let sm1 = State {
+            position: pm1,
+            ..s1
+        };
+        assert_eq!(sweep_tick(&geom, &sm0, &sm1, &tm, DT), SweepHit::None);
     }
 }

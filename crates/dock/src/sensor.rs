@@ -544,6 +544,29 @@ pub fn update_sensors(sensor: &mut SensorState, input: &SensorSampleInput<'_>) {
     let meas_com_dist = vec_norm(&meas_com_from_station);
     let raw_margin = corridor_margin_m(&brief.geometry, &sensor.nav_d_m, meas_com_dist);
 
+    // Idealised telemetry stores body-frame relative angular rate directly; noisy
+    // telemetry tracks 3-2-1 Euler derivatives in the alpha-beta filter and maps
+    // them into chaser body axes using only the filtered measured Euler angles:
+    //   p = roll_dot - sin(pitch) * yaw_dot
+    //   q = cos(roll) * pitch_dot + sin(roll) * cos(pitch) * yaw_dot
+    //   r = -sin(roll) * pitch_dot + cos(roll) * cos(pitch) * yaw_dot
+    let rel_rate_body_deg_s = if brief.idealised {
+        sensor.nav_rel_rate_deg_s
+    } else {
+        let phi = sensor.nav_euler_deg[0] * DEG_TO_RAD;
+        let theta = sensor.nav_euler_deg[1] * DEG_TO_RAD;
+        let (s_phi, c_phi) = (libm::sin(phi), libm::cos(phi));
+        let (s_theta, c_theta) = (libm::sin(theta), libm::cos(theta));
+        let rd = sensor.nav_rel_rate_deg_s[0];
+        let pd = sensor.nav_rel_rate_deg_s[1];
+        let yd = sensor.nav_rel_rate_deg_s[2];
+        [
+            rd - s_theta * yd,
+            c_phi * pd + s_phi * c_theta * yd,
+            -s_phi * pd + c_phi * c_theta * yd,
+        ]
+    };
+
     sensor.cached_nav = CachedNavMeasurement {
         measurement_tick: input.truth_state.tick,
         valid: true,
@@ -561,9 +584,9 @@ pub fn update_sensors(sensor: &mut SensorState, input: &SensorSampleInput<'_>) {
         pitch_deg: quantize(sensor.nav_euler_deg[1], prec.angle_deg_quantum),
         yaw_deg: quantize(sensor.nav_euler_deg[2], prec.angle_deg_quantum),
         rel_rate_body_deg_s: [
-            quantize(sensor.nav_rel_rate_deg_s[0], prec.rate_deg_s_quantum),
-            quantize(sensor.nav_rel_rate_deg_s[1], prec.rate_deg_s_quantum),
-            quantize(sensor.nav_rel_rate_deg_s[2], prec.rate_deg_s_quantum),
+            quantize(rel_rate_body_deg_s[0], prec.rate_deg_s_quantum),
+            quantize(rel_rate_body_deg_s[1], prec.rate_deg_s_quantum),
+            quantize(rel_rate_body_deg_s[2], prec.rate_deg_s_quantum),
         ],
         body_gyro_deg_s: [
             quantize(meas_gyro_rad_s[0] * RAD_TO_DEG, prec.rate_deg_s_quantum),
@@ -667,5 +690,69 @@ mod tests {
         assert_eq!(d1.tick, 7);
         assert_eq!(d1.measurement_tick, 0);
         assert!(d1.hill_basis_in_body.is_some());
+    }
+
+    #[test]
+    fn noisy_rel_rate_maps_euler_derivatives_to_body_frame_at_nonzero_roll() {
+        // At roll = 30 deg, pitch = 0 deg, pure yaw rate 0.20 deg/s corresponds to
+        // body angular velocity [0, 0.20 * sin(30°), 0.20 * cos(30°)] = [0, 0.10, 0.1732] deg/s.
+        let sc = generate_scenario(Tier::Tier3, 11);
+        let mut sensor = SensorState::new(sc.sensor_seed);
+        let tp = target_pose(&sc.target_motion, 0, 0.0, DT);
+        let roll_rad = 30.0 * DEG_TO_RAD;
+        let yaw_rate_deg_s = 0.20;
+        let dt_sample = (sc.brief.sensor_period_ticks as f64) * DT;
+
+        let mut sum_rates = [0.0; 3];
+        let mut count = 0_u32;
+        for step_idx in 0..200_u64 {
+            let t = (step_idx as f64) * dt_sample;
+            let yaw_rad = (yaw_rate_deg_s * t) * DEG_TO_RAD;
+            let q_rel = quat_normalize(&quat_mul(
+                &quat_from_axis_angle(&[0.0, 0.0, 1.0], yaw_rad),
+                &quat_from_axis_angle(&[1.0, 0.0, 0.0], roll_rad),
+            ));
+            let attitude = quat_normalize(&quat_mul(&tp.attitude_d_to_i, &q_rel));
+            let state = State {
+                tick: step_idx * u64::from(sc.brief.sensor_period_ticks),
+                position: sc.initial_state.position,
+                velocity: [0.0; 3],
+                attitude,
+                angular_velocity: [0.0; 3],
+            };
+            update_sensors(
+                &mut sensor,
+                &SensorSampleInput {
+                    brief: &sc.brief,
+                    truth_state: &state,
+                    target_pose: &tp,
+                    hill_frame: None,
+                },
+            );
+            if step_idx >= 80 {
+                for k in 0..3 {
+                    sum_rates[k] += sensor.cached_nav.rel_rate_body_deg_s[k];
+                }
+                count += 1;
+            }
+        }
+        let mean = [
+            sum_rates[0] / (count as f64),
+            sum_rates[1] / (count as f64),
+            sum_rates[2] / (count as f64),
+        ];
+        let expected_y = yaw_rate_deg_s * libm::sin(roll_rad); // 0.10 deg/s
+        let expected_z = yaw_rate_deg_s * libm::cos(roll_rad); // 0.1732 deg/s
+        assert!(mean[0].abs() < 0.02, "mean roll rate={}", mean[0]);
+        assert!(
+            (mean[1] - expected_y).abs() < 0.02,
+            "mean pitch body rate={} expected={expected_y}",
+            mean[1]
+        );
+        assert!(
+            (mean[2] - expected_z).abs() < 0.02,
+            "mean yaw body rate={} expected={expected_z}",
+            mean[2]
+        );
     }
 }
