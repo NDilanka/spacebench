@@ -335,6 +335,50 @@ Workers never touch this file.
   - Checks on `order/2.0` and `main`: `cargo clippy --workspace --all-targets --locked -- -D warnings` (exit 0), `cargo clippy --workspace --lib --locked --target wasm32-unknown-unknown -- -D warnings` (exit 0), `cargo test --workspace --locked --no-run` (exit 0), `cargo test --locked -p spacebench-core` (41/41 passed), `cargo tree -e features -p spacebench-dock` (`libm v0.2.16` with no features).
   - Worktree `/home/boxes/spacebench-wt/order-2-0` removed after merge; branch `order/2.0` kept.
 
+### 2026-12-01 Build Step 2 receipts (Orders 2.1 through 2.6, 2.V) and closeout
+
+- **Order 2.1 receipt (`949781b` on `order/2.1`, merged to `main` as `593b0a3`, `--no-ff`):**
+  - Files changed: `crates/core/src/lib.rs`.
+  - Implemented explicit-midpoint RK2 `step_with_env` reusing Step 1 RK4 rotational integration verbatim, plus closed-form, convergence, stage-argument, and Step 1 golden-hash tests (46/46 `spacebench-core` tests passing). Worktree removed; branch `order/2.1` kept.
+- **Order 2.2 receipt (`368255f` on `order/2.2`, merged to `main` as `546962f`, `--no-ff`):**
+  - Files changed: `crates/dock/src/{frames,orbit,geometry,contact}.rs`.
+  - Implemented 3-2-1 Euler & moving-port kinematics (including Note 1 CG lateral speed), inertial CW gravity + Hill/tumble target poses, swept tick-interval contact/hull/corridor geometry, and replaceable IDSS Rev F vector-sum referee (10/10 dock unit tests passing). Worktree removed; branch `order/2.2` kept.
+- **Order 2.3 receipt (`eaf0963` on `order/2.3`, merged to `main` as `15ef2e6`, `--no-ff`):**
+  - Files changed: `crates/dock/src/{fault,scenario,sensor}.rs`.
+  - Implemented realized 6-DOF controllability certificate, SplitMix64 multi-domain scenario generator and `validate_scenario`, and fixed 10 Hz quantized sensor pipeline with measurement-only `actuator_alarm` (18/18 dock unit tests passing). Worktree removed; branch `order/2.3` kept.
+- **Order 2.4 receipt (`2a786ae` on `order/2.4`, merged to `main` as `d4a9f4d`, `--no-ff`):**
+  - Files changed: `crates/dock/src/{actuation,events,episode,replay}.rs`.
+  - Implemented command validation precedence, fault-injected actuation, hold dwell & zone latches, deferred advisory interrupts, tick-level `Episode` runner, and 5-stream canonical FNV-1a hashing / pilot-free `replay_commands` (23/23 dock unit tests passing). Worktree removed; branch `order/2.4` kept.
+- **Order 2.5 receipt (`c958264` on `order/2.5`, merged to `main` as `04eb472`, `--no-ff`):**
+  - Files changed: `crates/dock/src/pilot/mod.rs`.
+  - Implemented strict observation-only `ClassicalPilot` (decoupled position/velocity + attitude/target-rate Kalman filters, Tier 4 stuck-on hypothesis ID + residual guard, Tier 5 failed-off single-jet probe, torque-priority wrench allocators, Tier 6 CW/Coriolis/tumble feedforward) and `RandomPilot` negative control (26/26 dock unit tests; 180/180 public seeds `0..30` and 60/60 unseen seeds `1000..1010` docked with 3/3 holds and 0 violations). Worktree removed; branch `order/2.5` kept.
+- **Order 2.V receipt (`5b6ebe3` on `order/2.V`, merged to `main` as `4bb527b`, `--no-ff`):**
+  - Files changed: `crates/core/tests/step2_env_step.rs`, `crates/dock/tests/step2_{physics_and_referee,episode_and_replay,pilots}.rs`, and audit-fix touches in `crates/dock/src/{events,geometry,lib,scenario,sensor}.rs`.
+  - Independent read-only cross-lab audit (`pv-sol62-high`): **0 blockers**, 4 important findings, 3 minor doc fixes. All applied and verified:
+    1. Orthogonal closest-approach hull sphere sweep in `geometry.rs` (exact off-grid `f = 0.3` grazing tangent + nearby miss verified).
+    2. 3-2-1 Euler-derivative-to-body-rate transform for noisy `rel_rate_body_deg_s` in `sensor.rs` (nonzero-roll regression verified).
+    3. Approved benchmark clock (`dt_s`, `min_pulse_ticks`, `sensor_period_ticks`) and tier `idealised`/orbital/tumble invariants enforced in `validate_scenario`.
+    4. Expanded conformance tests for zero-fuel coast vs unfunded thrust single truth-hash update, competing deferred advisories & latest-zone selection, full terminal `replay_commands` across all 6 tiers, and Dock `-q`/`-0.0` hash canonicalization.
+  - Checks: native + wasm32 Clippy (`-D warnings`) exit 0, 99/99 workspace tests passed, 180/180 release certification passed. Worktree removed; branch `order/2.V` kept.
+- **Order 2.6 receipt (`8b9976b` on `order/2.6`, merged to `main` as `e80ded7`, `--no-ff`):**
+  - Files changed: `Cargo.lock`, `crates/wasm/Cargo.toml`, `crates/wasm/src/lib.rs`, `crates/wasm/src/bin/native_hash.rs`, `scripts/wasm_hash.mjs`, `scripts/check.ps1`, `scripts/check.sh`.
+  - Extended Wasm/native gate with zero-import Dock exports, symmetric `--dock`/`--replay`/`--certify` runners, and POSIX `scripts/check.sh` mirroring `scripts/check.ps1`. `cargo tree -e features -p spacebench-wasm` confirms `libm v0.2.16` with no features and zero new external dependencies. Worktree removed; branch `order/2.6` kept.
+- **Final gate on `main` (`e80ded7`, `sh scripts/check.sh` exit 0):**
+  - `PASS physics`: 99/99 non-ignored workspace tests (`spacebench-core`: 18 unit + 28 Step 1 contract + 4 Step 2 env; `spacebench-dock`: 27 unit + 9 episode/replay + 6 physics/referee + 3 pilots; 1 ignored release certification test).
+  - `PASS clippy`: native `--workspace --all-targets --locked -- -D warnings` and wasm32 `--workspace --lib --locked --target wasm32-unknown-unknown -- -D warnings` exit 0.
+  - `PASS determinism`: ABI probe `fedcba9876543210` + 15/15 Step 1 scripted runs bit-identical (200k hashes unchanged: `afbdc94cf80ce4e1`, `19a6fb591dfac18d`, `f1a84622bb31d527`).
+  - `PASS dock_parity`: 6/6 tiers (seed 0) bit-identical across native closed-loop, Wasm closed-loop, Wasm replay of native log, and native replay of Wasm log across all 5 hashes (`Docked`, `holds=7`, `violations=0`):
+    - Tier 1: `ticks=85529 turns=332 config=7f3a9208632078b5 truth=f8b75dc385d9d9e0 display=99a1ad9c44fed90e command=c0c4d7890b4dc09a outcome_hash=7998f479f37da269`
+    - Tier 2: `ticks=88764 turns=347 config=14543565e542a8df truth=bbd5555ee3aee67f display=283f4adc73773783 command=bf0b55def95b7d12 outcome_hash=cac6759d411314e4`
+    - Tier 3: `ticks=89276 turns=349 config=85121f646b69a479 truth=ed1d715a8dbbb40b display=fe9ca6c15401ee03 command=763a5a6f01b91a56 outcome_hash=d83e19c13ae3d0cb`
+    - Tier 4: `ticks=87930 turns=360 config=2e39aa2bafbcb172 truth=ccc1e44a26d068d8 display=1b77036fb0013ca0 command=fb16e91521c6c500 outcome_hash=bcd8f340537da331`
+    - Tier 5: `ticks=90876 turns=358 config=eb5479a1c641c89c truth=98be11f7ad49e4f8 display=c52e09485a1e5207 command=1b9560ac17d36613 outcome_hash=84db01d8ffed216f`
+    - Tier 6: `ticks=95373 turns=415 config=a0609fb41265648d truth=fef658d54898e6b3 display=17abe8b625560741 command=150595d26c2569e9 outcome_hash=0116e82ef7078dbd`
+  - `PASS certification`: `180/180` docked (30/30 per tier, 3/3 holds, 0 violations; max turns `350 / 359 / 360 / 433 / 360 / 432`, max impulse `49.9 / 81.1 / 77.2 / 550.2 / 78.0 / 83.1 kN·s`).
+  - Not verified on this Linux VM: `pwsh -NoProfile -File scripts/check.ps1` (`pwsh` is not installed; `scripts/check.sh` ran the identical gate logic).
+- **Build Step 2 status:** complete and green on local `main`. All `order/2.*` worktrees removed; branches retained locally.
+
+
 
 
 
