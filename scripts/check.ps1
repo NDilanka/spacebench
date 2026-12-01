@@ -3,17 +3,21 @@
 # Usage, from any directory:
 #   pwsh -NoProfile -File scripts/check.ps1
 #
-# Gates: physics (core tests), clippy (native and wasm), determinism (the
-# native and WebAssembly builds must print the same bits). Every gate runs
-# even when an earlier one fails. Exit code 1 if any gate fails, else 0.
+# Gates:
+#   - physics: full workspace tests (core + dock conformance)
+#   - clippy: native (--all-targets) and wasm32 (--lib) with -D warnings
+#   - determinism: Step 1 ABI probe + 15 scripted native-vs-Wasm pairs
+#   - dock_parity: Step 2 6-tier closed-loop native-vs-Wasm + bidirectional
+#                  cross-target action-log replay across all 5 hashes
+#   - certification: 180/180 public certification flights (6 tiers x 30 seeds)
+#
+# Every gate runs even when an earlier one fails. Exit code 1 if any gate fails, else 0.
 
 $ErrorActionPreference = 'Continue'
 $root = Split-Path -Parent $PSScriptRoot
 Set-Location -LiteralPath $root
 
 function Invoke-Tool {
-    # Runs one command with stderr merged into stdout and prints every line.
-    # Returns the exit code and the lines. Never throws, so later steps still run.
     param(
         [Parameter(Mandatory = $true)][string]$FilePath,
         [string[]]$Arguments = @()
@@ -35,7 +39,6 @@ function Invoke-Tool {
 }
 
 function Invoke-Gate {
-    # Runs one gate body and returns its boolean. An exception counts as a failure.
     param([string]$Name, [scriptblock]$Body)
     Write-Host ''
     Write-Host ('== gate: ' + $Name)
@@ -49,7 +52,7 @@ function Invoke-Gate {
 }
 
 function Invoke-PhysicsGate {
-    $test = Invoke-Tool -FilePath 'cargo' -Arguments @('test', '--locked', '-p', 'spacebench-core')
+    $test = Invoke-Tool -FilePath 'cargo' -Arguments @('test', '--locked', '--workspace')
     $passed = 0
     foreach ($line in $test.Lines) {
         if ($line -match '^\s*test result: \S+\. (\d+) passed') { $passed += [int]$Matches[1] }
@@ -65,7 +68,6 @@ function Invoke-ClippyGate {
 }
 
 function Get-TargetDirectory {
-    # Asks cargo where artifacts go, so CARGO_TARGET_DIR is respected. Returns $null on failure.
     try {
         $json = @(& cargo metadata --no-deps --format-version 1 --locked 2>$null)
         if ($LASTEXITCODE -ne 0) { return $null }
@@ -78,14 +80,11 @@ function Get-TargetDirectory {
 }
 
 function Test-Probe {
-    # True only for exit code 0 and exactly one line: the ABI probe value.
     param($Result)
     return (($Result.ExitCode -eq 0) -and ($Result.Lines.Count -eq 1) -and ($Result.Lines[0] -ceq 'fedcba9876543210'))
 }
 
 function Get-RunHash {
-    # Returns the hash only for exit code 0 and exactly one line of 16 lowercase hex digits.
-    # Returns $null for any other outcome, so a failed run never matches anything.
     param([string]$FilePath, [string[]]$Arguments)
     $result = Invoke-Tool -FilePath $FilePath -Arguments $Arguments
     if (($result.ExitCode -eq 0) -and ($result.Lines.Count -eq 1) -and ($result.Lines[0] -cmatch '^[0-9a-f]{16}$')) {
@@ -94,8 +93,16 @@ function Get-RunHash {
     return $null
 }
 
+function Get-SingleLine {
+    param([string]$FilePath, [string[]]$Arguments)
+    $result = Invoke-Tool -FilePath $FilePath -Arguments $Arguments
+    if (($result.ExitCode -eq 0) -and ($result.Lines.Count -eq 1)) {
+        return $result.Lines[0]
+    }
+    return $null
+}
+
 function Get-RunPair {
-    # Runs both sides for one seed and tick count. Each side is a hash, or $null when it failed or was skipped.
     param([long]$Seed, [long]$Ticks)
     $native = $null
     if ($script:Det.NativeBuilt) {
@@ -109,7 +116,6 @@ function Get-RunPair {
 }
 
 function Get-PairStatus {
-    # 'invalid' if either side has no valid hash. 'match' only if both are valid and equal.
     param($Pair)
     if (($null -eq $Pair.Native) -or ($null -eq $Pair.Node)) { return 'invalid' }
     if ($Pair.Native -ceq $Pair.Node) { return 'match' }
@@ -124,8 +130,6 @@ function Format-Side {
 }
 
 function Find-FirstDifference {
-    # Given that the two sides differ at $DifferAt, returns the smallest tick count where they differ.
-    # Returns $null if a run in the search fails. Relies on the chained hash: once it differs it stays different.
     param([long]$Seed, [long]$DifferAt)
     $zero = Get-PairStatus (Get-RunPair -Seed $Seed -Ticks 0)
     if ($zero -eq 'differ') { return [long]0 }
@@ -183,7 +187,7 @@ function Invoke-DeterminismGate {
     Write-Host ('  probe native=' + $nativeProbe + ' node=' + $nodeProbe)
     if (-not ($nativeProbe -and $nodeProbe)) { $ok = $false }
 
-    Write-Host '  step d: scripted runs on both sides'
+    Write-Host '  step d: Step 1 scripted runs on both sides (15 pairs)'
     $seeds = @([long]1, [long]2, [long]3735928559)
     $tickCounts = @([long]0, [long]1, [long]7, [long]1000, [long]200000)
     foreach ($seed in $seeds) {
@@ -211,6 +215,56 @@ function Invoke-DeterminismGate {
     return $ok
 }
 
+function Invoke-DockParityGate {
+    if (($null -eq $script:Det) -or (-not $script:Det.NativeBuilt) -or (-not $script:Det.WasmBuilt)) {
+        Write-Host '  skipped (native_hash or wasm artifact missing)'
+        return $false
+    }
+    $ok = $true
+    $tmpDir = Join-Path ([System.IO.Path]::GetTempPath()) ('spacebench-parity-' + [System.Guid]::NewGuid().ToString('N'))
+    $null = New-Item -ItemType Directory -Path $tmpDir -Force
+    try {
+        foreach ($tier in @(1, 2, 3, 4, 5, 6)) {
+            $nLog = Join-Path $tmpDir ('native_t' + $tier + '.log')
+            $wLog = Join-Path $tmpDir ('wasm_t' + $tier + '.log')
+            $nOut = Get-SingleLine -FilePath $script:Det.NativeExe -Arguments @('--dock', "$tier", '0', '--dump-log', $nLog)
+            $wOut = Get-SingleLine -FilePath 'node' -Arguments @($script:Det.NodeScript, $script:Det.WasmFile, '--dock', "$tier", '0', '--dump-log', $wLog)
+            $wRep = Get-SingleLine -FilePath 'node' -Arguments @($script:Det.NodeScript, $script:Det.WasmFile, '--replay', "$tier", '0', $nLog)
+            $nRep = Get-SingleLine -FilePath $script:Det.NativeExe -Arguments @('--replay', "$tier", '0', $wLog)
+
+            $dockedOk = ($null -ne $nOut) -and ($nOut.StartsWith('outcome=Docked holds=7 violations=0 ', [System.StringComparison]::Ordinal))
+            if ($dockedOk -and ($nOut -ceq $wOut) -and ($nOut -ceq $wRep) -and ($wOut -ceq $nRep)) {
+                Write-Host ('  tier=' + $tier + ' seed=0 closed-loop+cross-replay -> match (' + $nOut + ')')
+            }
+            else {
+                Write-Host ('  tier=' + $tier + ' seed=0 -> FAIL')
+                Write-Host ('    native:      ' + $nOut)
+                Write-Host ('    wasm:        ' + $wOut)
+                Write-Host ('    wasm_replay: ' + $wRep)
+                Write-Host ('    nat_replay:  ' + $nRep)
+                $ok = $false
+            }
+        }
+    }
+    finally {
+        Remove-Item -LiteralPath $tmpDir -Recurse -Force -ErrorAction SilentlyContinue
+    }
+    return $ok
+}
+
+function Invoke-CertificationGate {
+    if (($null -eq $script:Det) -or (-not $script:Det.NativeBuilt)) {
+        Write-Host '  skipped (native_hash missing)'
+        return $false
+    }
+    $cert = Invoke-Tool -FilePath $script:Det.NativeExe -Arguments @('--certify')
+    $hasTotal = $false
+    foreach ($line in $cert.Lines) {
+        if ($line -ceq 'certify total=180/180') { $hasTotal = $true }
+    }
+    return (($cert.ExitCode -eq 0) -and $hasTotal)
+}
+
 Write-Host '== tool versions'
 foreach ($tool in @('rustc', 'cargo', 'node')) {
     $null = Invoke-Tool -FilePath $tool -Arguments @('--version')
@@ -219,11 +273,15 @@ foreach ($tool in @('rustc', 'cargo', 'node')) {
 $gatePhysics = Invoke-Gate -Name 'physics' -Body { Invoke-PhysicsGate }
 $gateClippy = Invoke-Gate -Name 'clippy' -Body { Invoke-ClippyGate }
 $gateDeterminism = Invoke-Gate -Name 'determinism' -Body { Invoke-DeterminismGate }
+$gateDockParity = Invoke-Gate -Name 'dock_parity' -Body { Invoke-DockParityGate }
+$gateCertification = Invoke-Gate -Name 'certification' -Body { Invoke-CertificationGate }
 
 $results = [ordered]@{
-    physics     = $gatePhysics
-    clippy      = $gateClippy
-    determinism = $gateDeterminism
+    physics       = $gatePhysics
+    clippy        = $gateClippy
+    determinism   = $gateDeterminism
+    dock_parity   = $gateDockParity
+    certification = $gateCertification
 }
 Write-Host ''
 $anyFailed = $false
