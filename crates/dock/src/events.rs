@@ -26,11 +26,15 @@ pub enum Zone {
 pub enum FailureReason {
     /// First ring contact occurred, but one or more contact limits failed.
     ContactOutOfLimits,
-    /// Chaser hull proxy collided with the station hull proxy or missed the ring aperture.
+    /// Chaser hull proxy collided with the station hull proxy, or crossed the
+    /// docking plane inside the bounded frontal disc (`|y, z| <= station_hull_radius_m`)
+    /// outside the passive ring capture aperture.
     HullCollision,
-    /// Chaser exited the approach corridor inside the keep-out sphere or exceeded max range.
+    /// Chaser exited the approach corridor inside the keep-out sphere (including
+    /// crossing the docking plane outside the bounded frontal disc) or exceeded max range.
     CorridorBreach,
-    /// Remaining impulse budget reached zero while thrust was required/expended.
+    /// Remaining impulse budget was insufficient to fund the next actual thrust
+    /// tick (even if a small positive residual impulse remained).
     FuelExhausted,
     /// Elapsed ticks reached `max_episode_ticks` without docking.
     Timeout,

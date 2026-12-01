@@ -512,28 +512,35 @@ fn validate_thrusters(thrusters: &[Thruster; NUM_THRUSTERS]) -> bool {
 
 /// Validates an explicit [`Scenario`] before episode construction.
 ///
-/// Checks all physical, reset, and brief-consistency invariants:
+/// Checks all physical, reset, benchmark-clock, tier-semantics, and brief-consistency invariants:
 /// - `scenario.brief.tier == scenario.tier` and `scenario.brief.contract_version == CONTRACT_VERSION`.
-/// - Positive finite timing, precision quanta, and non-negative finite impulse budget.
+/// - Approved benchmark timing (`dt_s == DT`, `min_pulse_ticks == MIN_PULSE_TICKS`,
+///   `sensor_period_ticks == SENSOR_PERIOD_TICKS`) and tier `idealised` flag
+///   (`true` on Tiers 1–2, `false` on Tiers 3–6).
+/// - Positive finite precision quanta and non-negative finite impulse budget.
 /// - `scenario.initial_state.tick == 0`, all state fields finite, unit attitude norm.
-/// - Agreement between `brief` and `target_motion`:
+/// - Agreement between `tier`, `brief`, and `target_motion`:
+///   `orbital_dynamics == (tier == Tier::Tier6)`,
 ///   `brief.orbital_dynamics == target_motion.orbital_dynamics`,
 ///   `brief.orbit_mean_motion_rad_s == target_motion.mean_motion_rad_s`,
-///   `mean_motion_rad_s == 0.0` when `!orbital_dynamics`, and `> 0.0` when `orbital_dynamics`.
-/// - Finite valid [`DockGeometry`], [`HoldRule`]s, SPD [`VehicleParams`],
-///   unit `tumble_axis_h` when `tumble_rate_rad_s != 0.0`, and
+///   `mean_motion_rad_s == 0.0` and `tumble_rate_rad_s == 0.0` on Tiers 1–5,
+///   and `mean_motion_rad_s > 0.0`, `tumble_rate_rad_s > 0.0`, and unit
+///   `tumble_axis_h` on Tier 6.
+/// - Finite valid [`DockGeometry`], [`HoldRule`]s, SPD [`VehicleParams`], and
 ///   [`crate::fault::validate_fault_schedule`].
 pub fn validate_scenario(scenario: &Scenario) -> Result<(), ScenarioError> {
     let b = &scenario.brief;
     let p = &b.display_precision;
+    let expected_idealised = matches!(scenario.tier, Tier::Tier1 | Tier::Tier2);
     if b.contract_version != CONTRACT_VERSION
         || b.tier != scenario.tier
+        || b.idealised != expected_idealised
         || !b.dt_s.is_finite()
-        || b.dt_s <= 0.0
-        || b.min_pulse_ticks == 0
+        || b.dt_s != DT
+        || b.min_pulse_ticks != MIN_PULSE_TICKS
         || b.max_turn_ticks < b.min_pulse_ticks
         || b.max_episode_ticks == 0
-        || b.sensor_period_ticks == 0
+        || b.sensor_period_ticks != SENSOR_PERIOD_TICKS
         || !b.nominal_mass_kg.is_finite()
         || b.nominal_mass_kg <= 0.0
         || !is_spd_mat3(&b.nominal_inertia_kg_m2)
@@ -624,7 +631,9 @@ pub fn validate_scenario(scenario: &Scenario) -> Result<(), ScenarioError> {
     }
 
     let tm = &scenario.target_motion;
-    if b.orbital_dynamics != tm.orbital_dynamics
+    let expected_orbital = scenario.tier == Tier::Tier6;
+    if tm.orbital_dynamics != expected_orbital
+        || b.orbital_dynamics != tm.orbital_dynamics
         || !tm.mean_motion_rad_s.is_finite()
         || !b.orbit_mean_motion_rad_s.is_finite()
         || b.orbit_mean_motion_rad_s != tm.mean_motion_rad_s
@@ -632,6 +641,8 @@ pub fn validate_scenario(scenario: &Scenario) -> Result<(), ScenarioError> {
         || (tm.orbital_dynamics && tm.mean_motion_rad_s <= 0.0)
         || !is_vec3_finite(&tm.tumble_axis_h)
         || !tm.tumble_rate_rad_s.is_finite()
+        || (!expected_orbital && tm.tumble_rate_rad_s != 0.0)
+        || (expected_orbital && tm.tumble_rate_rad_s <= 0.0)
     {
         return Err(ScenarioError::InvalidTargetMotion);
     }
@@ -704,6 +715,25 @@ mod tests {
         sc2.brief.orbital_dynamics = false;
         assert_eq!(
             validate_scenario(&sc2),
+            Err(ScenarioError::InvalidTargetMotion)
+        );
+
+        let mut sc3 = generate_scenario(Tier::Tier3, 0);
+        sc3.brief.sensor_period_ticks = 1;
+        assert_eq!(validate_scenario(&sc3), Err(ScenarioError::InvalidBrief));
+
+        let mut sc4 = generate_scenario(Tier::Tier3, 0);
+        sc4.brief.idealised = true;
+        assert_eq!(validate_scenario(&sc4), Err(ScenarioError::InvalidBrief));
+
+        let mut sc5 = generate_scenario(Tier::Tier6, 0);
+        sc5.brief.orbital_dynamics = false;
+        sc5.brief.orbit_mean_motion_rad_s = 0.0;
+        sc5.target_motion.orbital_dynamics = false;
+        sc5.target_motion.mean_motion_rad_s = 0.0;
+        sc5.target_motion.tumble_rate_rad_s = 0.0;
+        assert_eq!(
+            validate_scenario(&sc5),
             Err(ScenarioError::InvalidTargetMotion)
         );
     }

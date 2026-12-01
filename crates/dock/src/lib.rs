@@ -4,9 +4,8 @@
 //!
 //! # Contract Status
 //!
-//! Order 2.0 is **signatures only**: every function body is `todo!()` and is
-//! not working yet. Downstream orders (2.1 through 2.6 and 2.V) implement and
-//! verify each module against this frozen interface.
+//! All modules implement the frozen Order 2.0 contract (`CONTRACT_VERSION = 1`,
+//! `REPLAY_VERSION = 1`) for Build Step 2.
 //!
 //! # Frames and Conventions
 //!
