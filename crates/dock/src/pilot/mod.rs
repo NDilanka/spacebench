@@ -273,6 +273,19 @@ impl ClassicalPilot {
         }
     }
 
+    /// Tells the pilot which command the host really executed for the turn it last decided.
+    /// Replaces the pilot's memory of its own last command. A host that executes exactly what
+    /// `decide` returned may skip this call: `decide` already records its own command, and
+    /// calling `note_executed` with that same command changes nothing.
+    ///
+    /// Contract: the only effect is that the next `decide` reads `cmd` as the command of the
+    /// previous turn in its estimators. The call does not run `decide` and changes no filter
+    /// state. Deterministic: a plain copy of `cmd`.
+    pub fn note_executed(&mut self, cmd: Command) {
+        let _ = cmd;
+        todo!()
+    }
+
     fn stuck_opposite_jet(&self) -> Option<u8> {
         match self.stuck_state {
             StuckIdState::None => None,
