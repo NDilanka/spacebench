@@ -502,3 +502,14 @@ Workers never touch this file.
   - Checks: native and wasm32 Clippy `-D warnings` exit 0; `cargo test --locked -p spacebench-labels` and its `--release -- --ignored` tests; `sb_labels` output byte-identical for 1 and 4 threads; no `todo!(` and no non-ASCII byte left in `crates/labels`.
   - Measured runs, reported and not a pass condition, with the earlier throwaway-prototype numbers next to them: classical on seeds 2000 to 2029 (178/180 strict); rule times 4 on the same seeds (180/180, turns 0.617 times classical); random (0/180); oracle on seeds 2000 to 2009 (60/60, turns 0.494 times classical); classical and rule times 4 under `ladder16` (the prototype's 167/180 used a different projection rule). The worker is told not to change code to move a number.
   - Expected result: green on Clippy and tests; success counts and ratios are a reported result.
+
+### 2026-12-03T14:58Z Order 3.7 (dispatched while 3.5 and 3.6 run)
+
+- Order 3.7 needs only Order 3.3, which is merged, and shares no path with Orders 3.5 and 3.6, so the lead dispatches it now instead of after them.
+- **Order 3.7 (Wasm step and observe).** Droid `pv-haiku-xhigh`. Branch `order/3.7`, worktree `/home/boxes/spacebench-wt/order-3-7`, order file `/home/boxes/spacebench-handoff/order-3.7.md`. Base commit: the `main` commit that records these lines.
+  - Allowed paths: `crates/wasm/src/**` and `scripts/**`. Not `crates/wasm/Cargo.toml`.
+  - Intent: bodies of the nine `spacebench_text_*` exports; a native mode `native_hash --text` and a Node mode `wasm_hash.mjs --text` that fly the same flight through the text; a sixth gate `text_parity` in `scripts/check.sh` and `scripts/check.ps1`.
+  - Text fingerprint used by this gate: FNV-1a 64 over the `Ticks` brief text, the display text before the first turn, and the display text after each accepted turn (`turns + 1` displays). This is not the definition of the Order 3.3 fingerprints recorded above (those hash two displays per turn), so the two sets of numbers are not comparable; the gate compares native with Wasm under one definition.
+  - Checks: `sh scripts/check.sh` exit 0 with six `PASS` lines; the six pinned `dock_parity` tier lines unchanged; six `text_parity` lines with the same ticks, turns and five hashes, identical between native and Wasm, with their `text_fnv`; a negative control (one changed byte in an action file changes the Node result); the `--text-errors` refusals (codes 1, 4, 5, 6, 7 with hashes unchanged, then 0); the `.wasm` size; no `todo!(` left in `crates/wasm`.
+  - Expected result: green, six gates, no existing hash changed. `scripts/check.ps1` cannot be run on this machine.
+  - Told: `AGENTS.md`, the rules file and its order file. Not told: what the Python host is for.
