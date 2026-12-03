@@ -24,9 +24,47 @@ dependencies = [
 ]
 
 [[package]]
+name = "spacebench-export"
+version = "0.0.0"
+dependencies = [
+ "spacebench-core",
+ "spacebench-dock",
+ "spacebench-text",
+]
+
+[[package]]
+name = "spacebench-ffi"
+version = "0.0.0"
+dependencies = [
+ "spacebench-core",
+ "spacebench-dock",
+ "spacebench-labels",
+ "spacebench-text",
+]
+
+[[package]]
+name = "spacebench-labels"
+version = "0.0.0"
+dependencies = [
+ "spacebench-core",
+ "spacebench-dock",
+ "spacebench-text",
+]
+
+[[package]]
+name = "spacebench-text"
+version = "0.0.0"
+dependencies = [
+ "libm",
+ "spacebench-core",
+ "spacebench-dock",
+]
+
+[[package]]
 name = "spacebench-wasm"
 version = "0.0.0"
 dependencies = [
  "spacebench-core",
  "spacebench-dock",
+ "spacebench-text",
 ]
