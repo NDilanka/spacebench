@@ -549,6 +549,25 @@ impl<R: ContactRule> Episode<R> {
     pub fn outcome(&self) -> Option<TerminalOutcome> {
         self.truth.outcome
     }
+
+    /// Referee-side read access to the complete truth state. Never pass the result, or anything
+    /// derived from it, to a `Pilot`.
+    ///
+    /// Contract: a pure read of the state as of the end of the last accepted turn (tick 0 before
+    /// the first turn). It changes no state and no hash. Frames and units are those in the crate
+    /// documentation of `spacebench_dock`.
+    pub fn truth(&self) -> &EpisodeTruth {
+        todo!()
+    }
+
+    /// Referee-side read access to the complete scenario, seed and fault schedule included.
+    /// Never pass the result, or anything derived from it, to a `Pilot`.
+    ///
+    /// Contract: a pure read of the immutable scenario fixed at construction. It changes no state
+    /// and no hash.
+    pub fn scenario(&self) -> &Scenario {
+        todo!()
+    }
 }
 
 #[cfg(test)]

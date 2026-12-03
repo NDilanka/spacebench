@@ -1,0 +1,17 @@
+[package]
+name = "spacebench-ffi"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lib]
+# cdylib gives the shared library a host loads; rlib lets tests call the same code.
+# The name differs from spacebench_dock so the two build outputs cannot collide.
+name = "spacebench_dock_ffi"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+spacebench-core = { path = "../core" }
+spacebench-dock = { path = "../dock" }
+spacebench-labels = { path = "../labels" }
+spacebench-text = { path = "../text" }

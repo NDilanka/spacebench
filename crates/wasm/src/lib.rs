@@ -307,3 +307,95 @@ pub extern "C" fn spacebench_dock_replay_finish() -> u32 {
     *slot = Some(summary);
     1
 }
+
+/// Starts a text-driven episode for `(tier, seed)`, replacing any text session.
+///
+/// Returns `1` on success and `0` if `tier` is out of range. The session drives the same
+/// `Episode` as the FFI crate, so a flight typed as `Ticks` action text gives the same hashes as
+/// the native path.
+// reason: fixed Wasm export symbol required by the browser viewer.
+#[unsafe(no_mangle)]
+pub extern "C" fn spacebench_text_begin(tier: u32, seed: u64) -> u32 {
+    let _ = (tier, seed);
+    todo!()
+}
+
+/// Pointer to the static scratch buffer the host writes one action into (`Ticks` text, no NUL).
+///
+/// The pointer does not move for the life of the module.
+// reason: fixed Wasm export symbol required by the browser viewer.
+#[unsafe(no_mangle)]
+pub extern "C" fn spacebench_text_action_ptr() -> *mut u8 {
+    todo!()
+}
+
+/// Capacity in bytes of the scratch buffer, at least `256`, which holds the longest canonical
+/// action. A `len` above it is refused with `4`.
+// reason: fixed Wasm export symbol required by the browser viewer.
+#[unsafe(no_mangle)]
+pub extern "C" fn spacebench_text_action_cap() -> u32 {
+    todo!()
+}
+
+/// Parses and executes the first `len` bytes of the scratch buffer as one `Ticks` action.
+///
+/// Returns `0` on success. Otherwise returns the FFI status code negated (see `crates/ffi`):
+/// `1` for no session (`SB_ERR_BAD_HANDLE`), `4` for `len` above the capacity
+/// (`SB_ERR_BAD_ARGUMENT`), `5` for invalid UTF-8 (`SB_ERR_NOT_UTF8`), `6` for
+/// `SB_ERR_ACTION_PARSE`, `7` for `SB_ERR_COMMAND`. A rejected action advances nothing. The
+/// detail number of those two errors is not exported by this symbol set.
+// reason: fixed Wasm export symbol required by the browser viewer.
+#[unsafe(no_mangle)]
+pub extern "C" fn spacebench_text_step(len: u32) -> u32 {
+    let _ = len;
+    todo!()
+}
+
+/// Renders the current display into the shared output buffer, at the brief's precision.
+///
+/// Returns the byte length, or `0` without a session. Overwrites the output buffer.
+// reason: fixed Wasm export symbol required by the browser viewer.
+#[unsafe(no_mangle)]
+pub extern "C" fn spacebench_text_display() -> u32 {
+    todo!()
+}
+
+/// Renders the brief into the shared output buffer, with the action grammar in `Ticks`.
+///
+/// Returns the byte length, or `0` without a session. Overwrites the output buffer.
+// reason: fixed Wasm export symbol required by the browser viewer.
+#[unsafe(no_mangle)]
+pub extern "C" fn spacebench_text_brief() -> u32 {
+    todo!()
+}
+
+/// Pointer to the shared output buffer that `spacebench_text_display` and
+/// `spacebench_text_brief` write into.
+///
+/// Read the byte length those calls return. The text has no NUL terminator.
+// reason: fixed Wasm export symbol required by the browser viewer.
+#[unsafe(no_mangle)]
+pub extern "C" fn spacebench_text_out_ptr() -> *const u8 {
+    todo!()
+}
+
+/// Hash `index` (`0` config .. `4` outcome) of the text-driven episode.
+///
+/// Returns `0` for any other index or without a session.
+// reason: fixed Wasm export symbol required by the browser viewer.
+#[unsafe(no_mangle)]
+pub extern "C" fn spacebench_text_hash(index: u32) -> u64 {
+    let _ = index;
+    todo!()
+}
+
+/// Meta word `index` of the text-driven episode, same layout as `spacebench_dock_result_meta`.
+///
+/// `0` outcome_code .. `5` log_len, where log_len is the number of accepted actions. Returns
+/// `0` for any other index or without a session.
+// reason: fixed Wasm export symbol required by the browser viewer.
+#[unsafe(no_mangle)]
+pub extern "C" fn spacebench_text_meta(index: u32) -> u64 {
+    let _ = index;
+    todo!()
+}
