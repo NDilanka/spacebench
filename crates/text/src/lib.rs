@@ -1,8 +1,7 @@
 //! Canonical text form of the SpaceBench Dock brief, display and action, and the parser from
 //! action text to `Command`.
 //!
-//! Contract status: signatures, types, constants and doc comments only. Every function body is
-//! `todo!()`, so nothing in this crate is working yet.
+//! Contract status: signatures, types, constants and doc comments only.
 //!
 //! Classical, model and human pilots all read and write this text. Rendering writes into a
 //! `core::fmt::Write`, and nothing allocates. The crate is `no_std` with no heap and
