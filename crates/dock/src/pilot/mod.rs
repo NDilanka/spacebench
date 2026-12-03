@@ -282,8 +282,7 @@ impl ClassicalPilot {
     /// previous turn in its estimators. The call does not run `decide` and changes no filter
     /// state. Deterministic: a plain copy of `cmd`.
     pub fn note_executed(&mut self, cmd: Command) {
-        let _ = cmd;
-        todo!()
+        self.last_cmd = cmd;
     }
 
     fn stuck_opposite_jet(&self) -> Option<u8> {
