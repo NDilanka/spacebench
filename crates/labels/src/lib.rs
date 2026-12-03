@@ -1,17 +1,14 @@
 //! Baselines and the lookahead teacher for SpaceBench Dock flights.
 //!
-//! Contract status: signatures, types and constants only. Every function body is `todo!()`, so
-//! nothing in this crate is working yet.
-//!
 //! Library functions are deterministic and take no clock. The same `(tier, seed, teacher)` must
 //! give the same [`FlightSummary`] and the same decision stream on native and `wasm32`. Only the
 //! `sb_labels` binary touches files and threads.
 
 use spacebench_dock::{
-    ClassicalPilot, Command, Episode, EpisodeHashes, EpisodeMetrics, PilotDisplay,
-    TerminalOutcome, Tier,
+    ClassicalPilot, Command, Episode, EpisodeHashes, EpisodeMetrics, Pilot, PilotDisplay,
+    PublicBrief, RandomPilot, TerminalOutcome, Tier,
 };
-use spacebench_text::ActionEncoding;
+use spacebench_text::{ActionEncoding, project_to_ladder16};
 
 /// Hard cap on accepted turns in one labelled flight.
 ///
@@ -24,8 +21,9 @@ pub const MAX_TURNS_PER_FLIGHT: u32 = 8000;
 /// Exactly: `metrics.outcome` is `Some(TerminalOutcome::Docked)`, every entry of
 /// `metrics.holds_completed` is `true`, and `metrics.safety_violations` is `0`.
 pub fn is_strict_success(metrics: &EpisodeMetrics) -> bool {
-    let _ = metrics;
-    todo!()
+    metrics.outcome == Some(TerminalOutcome::Docked)
+        && metrics.holds_completed.iter().all(|&held| held)
+        && metrics.safety_violations == 0
 }
 
 /// Turns, ticks and total impulse of the unmodified classical pilot on one flight.
@@ -46,8 +44,23 @@ pub struct ReferenceFlight {
 /// `ActionEncoding::Ticks` and applying [`is_strict_success`] to the final metrics. A pure
 /// function of its inputs.
 pub fn reference_flight(tier: Tier, seed: u64) -> Option<ReferenceFlight> {
-    let _ = (tier, seed);
-    todo!()
+    let mut ignore = |_: &DecisionRecord<'_>| {};
+    let summary = fly(
+        tier,
+        seed,
+        Teacher::Classical,
+        ActionEncoding::Ticks,
+        &mut ignore,
+    );
+    if summary.strict {
+        Some(ReferenceFlight {
+            turns: summary.turns,
+            ticks: summary.ticks,
+            impulse_n_s: summary.impulse_n_s,
+        })
+    } else {
+        None
+    }
 }
 
 /// Coast rule: a command with no firing jet gets `coast * multiplier`, capped at `max_turn_ticks`.
@@ -55,8 +68,16 @@ pub fn reference_flight(tier: Tier, seed: u64) -> Option<ReferenceFlight> {
 /// Any other command is returned unchanged, including its coast. The product is taken exactly, so
 /// it cannot overflow, and the cap is applied to that product.
 pub fn stretch_pure_coast(cmd: Command, multiplier: u32, max_turn_ticks: u32) -> Command {
-    let _ = (cmd, multiplier, max_turn_ticks);
-    todo!()
+    if cmd.on_ticks.iter().any(|&ticks| ticks != 0) {
+        return cmd;
+    }
+    let stretched = u64::from(cmd.coast_ticks) * u64::from(multiplier);
+    // The minimum with a u32 value is at most `max_turn_ticks`, so the cast back is exact.
+    let capped = stretched.min(u64::from(max_turn_ticks)) as u32;
+    Command {
+        coast_ticks: capped,
+        ..cmd
+    }
 }
 
 /// Acceptance limits of the budget oracle, as factors on the reference flight.
@@ -110,8 +131,84 @@ pub fn oracle_coast(
     reference: &ReferenceFlight,
     budget: &OracleBudget,
 ) -> Command {
-    let _ = (episode, pilot, proposed, reference, budget);
-    todo!()
+    let pure_coast = proposed.on_ticks.iter().all(|&ticks| ticks == 0);
+    if !pure_coast || proposed.coast_ticks == 0 || episode.outcome().is_some() {
+        return proposed;
+    }
+    let coast = proposed.coast_ticks;
+    let room = episode.brief().max_turn_ticks;
+    let mut candidates = [
+        coast,
+        coast.saturating_mul(2),
+        coast.saturating_mul(4),
+        coast.saturating_mul(8),
+        1000,
+        room,
+    ];
+    for candidate in &mut candidates {
+        *candidate = (*candidate).min(room);
+    }
+    candidates.sort_unstable();
+    // (total turns, coast) of the best qualifying candidate so far.
+    let mut best: Option<(u32, u32)> = None;
+    let mut previous: Option<u32> = None;
+    for candidate in candidates {
+        let duplicate = previous == Some(candidate);
+        previous = Some(candidate);
+        if duplicate || candidate < coast {
+            continue;
+        }
+        let Some(turns) = candidate_turns(episode, pilot, candidate, reference, budget) else {
+            continue;
+        };
+        let better = match best {
+            None => true,
+            Some((best_turns, best_coast)) => {
+                turns < best_turns || (turns == best_turns && candidate > best_coast)
+            }
+        };
+        if better {
+            best = Some((turns, candidate));
+        }
+    }
+    match best {
+        Some((_, coast_ticks)) => Command {
+            coast_ticks,
+            ..proposed
+        },
+        None => proposed,
+    }
+}
+
+/// Flies one candidate pure coast on copies of `episode` and `pilot`, and returns the total turns
+/// of that flight when it is a strict success within `budget`, or `None` otherwise.
+fn candidate_turns(
+    episode: &Episode,
+    pilot: &ClassicalPilot,
+    coast_ticks: u32,
+    reference: &ReferenceFlight,
+    budget: &OracleBudget,
+) -> Option<u32> {
+    let mut flight = *episode;
+    let mut copied_pilot = *pilot;
+    let coast = Command {
+        coast_ticks,
+        ..Command::default()
+    };
+    flight.step_turn(coast).ok()?;
+    copied_pilot.note_executed(coast);
+    while flight.outcome().is_none() && flight.metrics().turns_taken < MAX_TURNS_PER_FLIGHT {
+        let display = flight.observe();
+        let cmd = copied_pilot.decide(flight.brief(), &display);
+        if flight.step_turn(cmd).is_err() {
+            break;
+        }
+        copied_pilot.note_executed(cmd);
+    }
+    let metrics = flight.metrics();
+    let within_budget = metrics.total_impulse_n_s <= budget.impulse_factor * reference.impulse_n_s
+        && (metrics.elapsed_ticks as f64) <= budget.time_factor * (reference.ticks as f64);
+    (is_strict_success(&metrics) && within_budget).then_some(metrics.turns_taken)
 }
 
 /// Which decision rule flies a labelled flight.
@@ -212,6 +309,80 @@ pub fn fly(
     encoding: ActionEncoding,
     on_decision: &mut dyn FnMut(&DecisionRecord<'_>),
 ) -> FlightSummary {
-    let _ = (tier, seed, teacher, encoding, on_decision);
-    todo!()
+    let mut episode = Episode::new(tier, seed);
+    let brief = *episode.brief();
+    let reference = match teacher {
+        Teacher::BudgetOracle(_) => reference_flight(tier, seed),
+        Teacher::Classical | Teacher::CoastRule { .. } | Teacher::Random { .. } => None,
+    };
+    let mut decider = match teacher {
+        Teacher::Random { seed: pilot_seed } => Decider::Random(RandomPilot::new(pilot_seed)),
+        Teacher::Classical | Teacher::CoastRule { .. } | Teacher::BudgetOracle(_) => {
+            Decider::Classical(Box::new(ClassicalPilot::new(&brief)))
+        }
+    };
+    while episode.outcome().is_none() && episode.metrics().turns_taken < MAX_TURNS_PER_FLIGHT {
+        let turn_start = episode.metrics();
+        let display = episode.observe();
+        let teacher_cmd = decider.decide(&brief, &display);
+        let rule_cmd = match teacher {
+            Teacher::Classical | Teacher::Random { .. } => teacher_cmd,
+            Teacher::CoastRule { multiplier } => {
+                stretch_pure_coast(teacher_cmd, multiplier, brief.max_turn_ticks)
+            }
+            Teacher::BudgetOracle(budget) => match (&reference, &decider) {
+                (Some(reference), Decider::Classical(pilot)) => {
+                    oracle_coast(&episode, pilot, teacher_cmd, reference, &budget)
+                }
+                _ => teacher_cmd,
+            },
+        };
+        let executed_cmd = match encoding {
+            ActionEncoding::Ticks => rule_cmd,
+            ActionEncoding::Ladder16 => project_to_ladder16(&rule_cmd, brief.max_turn_ticks),
+        };
+        on_decision(&DecisionRecord {
+            turn: turn_start.turns_taken,
+            tick: turn_start.elapsed_ticks,
+            display: &display,
+            teacher_cmd,
+            executed_cmd,
+        });
+        if episode.step_turn(executed_cmd).is_err() {
+            break;
+        }
+        if let Decider::Classical(pilot) = &mut decider {
+            pilot.note_executed(executed_cmd);
+        }
+    }
+    let metrics = episode.metrics();
+    FlightSummary {
+        tier,
+        seed,
+        teacher,
+        strict: is_strict_success(&metrics),
+        outcome: metrics.outcome,
+        turns: metrics.turns_taken,
+        ticks: metrics.elapsed_ticks,
+        impulse_n_s: metrics.total_impulse_n_s,
+        holds_completed: metrics.holds_completed,
+        safety_violations: metrics.safety_violations,
+        hashes: episode.hashes(),
+        reference,
+    }
+}
+
+/// The pilot that decides for one flight. The classical pilot is boxed so the enum stays small.
+enum Decider {
+    Classical(Box<ClassicalPilot>),
+    Random(RandomPilot),
+}
+
+impl Decider {
+    fn decide(&mut self, brief: &PublicBrief, obs: &PilotDisplay) -> Command {
+        match self {
+            Decider::Classical(pilot) => pilot.decide(brief, obs),
+            Decider::Random(pilot) => pilot.decide(brief, obs),
+        }
+    }
 }
