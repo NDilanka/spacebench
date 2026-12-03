@@ -14,3 +14,7 @@ Thumbs.db
 .DS_Store
 .vscode/
 .idea/
+
+# Python bytecode
+__pycache__/
+*.pyc
