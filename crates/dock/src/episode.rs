@@ -557,7 +557,7 @@ impl<R: ContactRule> Episode<R> {
     /// the first turn). It changes no state and no hash. Frames and units are those in the crate
     /// documentation of `spacebench_dock`.
     pub fn truth(&self) -> &EpisodeTruth {
-        todo!()
+        &self.truth
     }
 
     /// Referee-side read access to the complete scenario, seed and fault schedule included.
@@ -566,7 +566,7 @@ impl<R: ContactRule> Episode<R> {
     /// Contract: a pure read of the immutable scenario fixed at construction. It changes no state
     /// and no hash.
     pub fn scenario(&self) -> &Scenario {
-        todo!()
+        &self.scenario
     }
 }
 
@@ -574,7 +574,9 @@ impl<R: ContactRule> Episode<R> {
 mod tests {
     use super::*;
     use crate::actuation::NUM_THRUSTERS;
+    use crate::pilot::{ClassicalPilot, Pilot};
     use crate::replay::replay_commands;
+    use crate::scenario::ALL_TIERS;
 
     #[test]
     fn observe_call_count_and_rejected_commands_never_alter_hashes() {
@@ -651,5 +653,131 @@ mod tests {
         let report = ep.step_turn(coast).expect("coast command valid");
         assert_eq!(report.interrupt, InterruptReason::ActuatorAlarm);
         assert!(report.display.actuator_alarm);
+    }
+
+    /// Asserts that every `EpisodeTruth` field which `metrics()` or `outcome()` also exposes
+    /// agrees with those public reads. Float fields are compared by bit pattern.
+    fn assert_truth_matches_public_reads<R: ContactRule>(ep: &Episode<R>) {
+        let t = ep.truth();
+        let m = ep.metrics();
+        assert_eq!(t.state.tick, m.elapsed_ticks);
+        assert_eq!(t.turns_taken, m.turns_taken);
+        assert_eq!(t.total_impulse_n_s.to_bits(), m.total_impulse_n_s.to_bits());
+        assert_eq!(t.latches.holds_completed, m.holds_completed);
+        assert_eq!(t.safety_violations, m.safety_violations);
+        assert_eq!(t.contact_sample, m.contact_sample);
+        assert_eq!(t.contact_verdict, m.contact_verdict);
+        assert_eq!(t.outcome, m.outcome);
+        assert_eq!(t.outcome, ep.outcome());
+    }
+
+    #[test]
+    fn truth_fields_agree_with_public_reads_on_fresh_and_mid_flight_episodes() {
+        // reason: Tier 1 seed 0 is the classical pilot's docking flight (tests/step2_pilots.rs).
+        let mut ep = Episode::new(Tier::Tier1, 0);
+        let brief = *ep.brief();
+
+        // Fresh episode: tick 0, no turns, no contact, full impulse budget.
+        assert_truth_matches_public_reads(&ep);
+        assert_eq!(ep.truth().state.tick, 0);
+        assert_eq!(ep.truth().turns_taken, 0);
+        assert_eq!(ep.truth().last_turn_ticks, 0);
+        assert_eq!(ep.truth().last_interrupt, InterruptReason::Completed);
+        assert_eq!(
+            ep.truth().remaining_impulse_n_s.to_bits(),
+            brief.initial_impulse_budget_n_s.to_bits()
+        );
+        assert_eq!(ep.truth().total_impulse_n_s.to_bits(), 0.0_f64.to_bits());
+        assert!(ep.truth().contact_sample.is_none());
+        assert!(ep.truth().contact_verdict.is_none());
+
+        // Mid-flight: 20 accepted classical-pilot turns.
+        let mut pilot = ClassicalPilot::new(&brief);
+        let mut last_report = None;
+        for _ in 0..20 {
+            assert!(ep.outcome().is_none(), "flight ended before turn 20");
+            let cmd = pilot.decide(&brief, &ep.observe());
+            // reason: the classical pilot emits only commands that pass validation.
+            last_report = Some(
+                ep.step_turn(cmd)
+                    .expect("classical pilot emits valid commands"),
+            );
+        }
+        // reason: the loop above ran 20 times, so a report exists.
+        let report = last_report.expect("20 turns were executed");
+        assert_eq!(ep.truth().turns_taken, 20);
+        assert_eq!(ep.truth().last_turn_ticks, report.elapsed_turn_ticks);
+        assert_eq!(ep.truth().last_interrupt, report.interrupt);
+        assert!(ep.truth().state.tick > 0);
+        assert_truth_matches_public_reads(&ep);
+
+        // Finish the flight: docking captures the first-contact sample and verdict.
+        while ep.outcome().is_none() {
+            let cmd = pilot.decide(&brief, &ep.observe());
+            // reason: the classical pilot emits only commands that pass validation.
+            let _ = ep
+                .step_turn(cmd)
+                .expect("classical pilot emits valid commands");
+        }
+        assert_eq!(ep.outcome(), Some(TerminalOutcome::Docked));
+        assert_truth_matches_public_reads(&ep);
+        assert!(ep.truth().contact_sample.is_some());
+        assert!(ep.truth().contact_verdict.is_some());
+        assert_eq!(ep.truth().latches.holds_completed, [true, true, true]);
+        assert_eq!(ep.truth().safety_violations, 0);
+    }
+
+    #[test]
+    fn scenario_reads_back_the_generated_scenario_for_every_tier() {
+        for tier in ALL_TIERS {
+            for seed in [0_u64, 7] {
+                let generated = generate_scenario(tier, seed);
+                // reason: generate_scenario always satisfies validate_scenario.
+                let from_scenario = Episode::with_rule(generated, IdssRevFRule)
+                    .expect("generated scenario is valid");
+                assert_eq!(*from_scenario.scenario(), generated);
+
+                let ep = Episode::new(tier, seed);
+                assert_eq!(ep.scenario().tier, tier);
+                assert_eq!(ep.scenario().seed, seed);
+                assert_eq!(*ep.scenario(), generate_scenario(tier, seed));
+            }
+        }
+    }
+
+    #[test]
+    fn truth_and_scenario_reads_between_turns_change_no_hash() {
+        // reason: Tier 1 seed 0 docks, so the flight runs to a terminal outcome.
+        let mut with_reads = Episode::new(Tier::Tier1, 0);
+        let mut without_reads = Episode::new(Tier::Tier1, 0);
+        let brief = *with_reads.brief();
+        let mut pilot = ClassicalPilot::new(&brief);
+        let mut turns = 0_u32;
+
+        while without_reads.outcome().is_none() {
+            // Referee reads on one episode between turns, before the next command.
+            let truth_now = *with_reads.truth();
+            let scenario_now = *with_reads.scenario();
+            assert_eq!(truth_now, *without_reads.truth());
+            assert_eq!(scenario_now, *without_reads.scenario());
+
+            let cmd = pilot.decide(&brief, &without_reads.observe());
+            // reason: the classical pilot emits only commands that pass validation.
+            let r_with = with_reads
+                .step_turn(cmd)
+                .expect("classical pilot emits valid commands");
+            // reason: the same command was just accepted by with_reads, so it is valid here too.
+            let r_without = without_reads
+                .step_turn(cmd)
+                .expect("same command, already accepted");
+            assert_eq!(r_with, r_without);
+            assert_eq!(with_reads.hashes(), without_reads.hashes());
+            turns += 1;
+        }
+
+        assert!(turns > 0);
+        assert_eq!(with_reads.outcome(), Some(TerminalOutcome::Docked));
+        assert_eq!(*with_reads.truth(), *without_reads.truth());
+        assert_eq!(*with_reads.scenario(), *without_reads.scenario());
     }
 }
