@@ -22,8 +22,8 @@ pub use action::{
 };
 pub use brief::render_brief;
 pub use display::{
-    DisplayParseError, DisplayRenderError, FieldCause, PrecisionError, parse_display,
-    render_display,
+    DisplayParseError, DisplayRenderError, FieldCause, MAX_FIXED_INTEGER, PrecisionError,
+    parse_display, render_display,
 };
 
 /// Version of this text form, written into the brief text and into replay headers.

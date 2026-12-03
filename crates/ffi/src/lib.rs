@@ -29,6 +29,9 @@
 //! #define SB_ERR_NO_REFERENCE -9       /* oracle asked for, but the reference flight is not strict */
 //! #define SB_ERR_PANIC -10
 //! #define SB_ERR_TABLE_FULL -11
+//! #define SB_ERR_EPISODE_ENDED -12     /* teacher asked for after the terminal outcome */
+//!
+//! #define SB_MAX_HANDLES 65536u        /* live handles; one more gives SB_ERR_TABLE_FULL */
 //!
 //! #define SB_FLAG_TEACHER 1u           /* keep a classical pilot in step with this flight */
 //!
@@ -79,46 +82,56 @@
 //!
 //! # Handles and threads
 //!
-//! A handle is an opaque `u64` from a fixed-size table. It is built from a slot index and a
-//! generation, so a freed or unknown handle is detected and gives `SB_ERR_BAD_HANDLE`. Handle `0`
-//! is never valid. The table is behind a lock. Calls on different handles from different threads
-//! are safe. A panic inside a call is caught and reported as `SB_ERR_PANIC`, and the lock is
-//! recovered from poisoning so that the table stays usable. Catching panics requires the default
-//! `panic = "unwind"` profile.
+//! A handle is an opaque `u64` from a table of at most `SB_MAX_HANDLES` live handles. It is built
+//! from a slot index and a generation, so a freed or unknown handle is detected and gives
+//! `SB_ERR_BAD_HANDLE`. Handle `0` is never valid. The table is behind a lock that is held only
+//! to find, add or remove a slot. Each slot has its own lock, held for the work of one call, so
+//! calls on different handles from different threads are safe and run in parallel, and calls on
+//! one handle run one after another. A panic inside a call is caught and reported as
+//! `SB_ERR_PANIC`, and a poisoned lock is recovered so that the table stays usable. Catching
+//! panics requires the default `panic = "unwind"` profile.
 //!
 //! # Teacher semantics
 //!
 //! - With `SB_FLAG_TEACHER`, the handle owns a `ClassicalPilot`. The pilot's `decide` runs exactly
-//!   once per turn on the current display: at the first teacher query of that turn, or inside
-//!   `sb_step_text` if no query was made. `sb_step_text` then calls `note_executed` with the command
-//!   that was really executed, whoever chose it.
-//! - Repeated teacher queries in one turn return the same answer and do not advance the pilot.
+//!   once per accepted turn, on the display from before that turn's step: at the first teacher
+//!   query of that turn, or inside `sb_step_text` if no query was made. `sb_step_text` then calls
+//!   `note_executed` with the command that was really executed, whoever chose it.
+//! - The classical decision of the turn is cached. Each teacher query applies its own transform
+//!   to that cached decision, so repeated queries with the same arguments return the same text and
+//!   no query advances the pilot.
+//! - A teacher query after the terminal outcome gives `SB_ERR_EPISODE_ENDED`.
 //! - `SB_TEACHER_COAST_RULE` and `SB_TEACHER_BUDGET_ORACLE` transform the classical decision through
 //!   `spacebench_labels::stretch_pure_coast` and `spacebench_labels::oracle_coast` without changing
 //!   the pilot's state. `param` must be at least 1 for the coast rule, and at least 100 for the
 //!   oracle, which gives both factors `param / 100`. Smaller values give `SB_ERR_BAD_ARGUMENT`.
-//! - The reference flight is computed once per handle and copied by `sb_clone`. An oracle request
-//!   on a handle whose reference flight is not strict gives `SB_ERR_NO_REFERENCE`.
+//! - The reference flight is computed at the first oracle request on the handle, not in `sb_new`.
+//!   It is then kept, and `sb_clone` copies it. An oracle request on a handle whose reference
+//!   flight is not strict gives `SB_ERR_NO_REFERENCE`.
 //! - Under `SB_ENCODING_LADDER16` the teacher's command goes through `project_to_ladder16` before
 //!   it is rendered. The brief's `max_turn_ticks` is the cap.
 //! - `sb_clone` copies the episode, the pilot and the cached decision, so the two handles are then
 //!   independent.
 //! - A rejected action (`SB_ERR_ACTION_PARSE`, `SB_ERR_COMMAND`) advances nothing: not the
-//!   simulator, not the pilot, not a hash.
+//!   simulator, not the pilot, not a hash. If no teacher query was made in that turn, the pilot's
+//!   `decide` has still not run.
 //!
 //! # Buffers
 //!
 //! Text buffers are not NUL-terminated. `*out_len` is the byte length. A null `buf` with `cap` 0
 //! is allowed and reports the needed length. If `cap` is too small, the call returns
 //! `SB_ERR_BUFFER_TOO_SMALL`, writes nothing, sets `*out_len` to the length needed, and changes no
-//! state, so the caller can retry with a larger buffer.
+//! state that a caller can observe, so the caller can retry with a larger buffer. A null `buf`
+//! with a non-zero `cap`, a null `out_len`, a null `out` and a null `action` (whatever `len` is)
+//! each give `SB_ERR_NULL_POINTER`.
 //!
 //! # Error precedence
 //!
 //! `SB_ERR_PANIC` is returned for a caught panic whatever else applies. Otherwise, when several
 //! errors apply, the first one in this list is returned: `SB_ERR_NULL_POINTER`, `SB_ERR_BAD_HANDLE`,
-//! `SB_ERR_BAD_ARGUMENT`, `SB_ERR_NOT_UTF8`, `SB_ERR_NO_TEACHER`, `SB_ERR_NO_REFERENCE`,
-//! `SB_ERR_ACTION_PARSE`, `SB_ERR_COMMAND`, `SB_ERR_BUFFER_TOO_SMALL`, `SB_ERR_TABLE_FULL`.
+//! `SB_ERR_BAD_ARGUMENT`, `SB_ERR_NOT_UTF8`, `SB_ERR_NO_TEACHER`, `SB_ERR_EPISODE_ENDED`,
+//! `SB_ERR_NO_REFERENCE`, `SB_ERR_ACTION_PARSE`, `SB_ERR_COMMAND`, `SB_ERR_BUFFER_TOO_SMALL`,
+//! `SB_ERR_TABLE_FULL`.
 //!
 //! # Detail numbers
 //!
@@ -131,6 +144,12 @@
 //! `PulseBelowMinimum` 2, `DurationOverflow` 3, `ExceedsTurnCap` 4, `EpisodeAlreadyEnded` 5.
 //!
 //! `sb_status_text` uses the same numbers. An out-of-range detail gives `SB_ERR_BAD_ARGUMENT`.
+//!
+//! # Safety of the exports
+//!
+//! Every export that takes a pointer is an `unsafe fn`, because the library cannot check that a
+//! non-null pointer is valid. The caller must pass pointers that are null or valid for the
+//! stated length for the whole call.
 
 /// `SB_ABI_VERSION`: the version of this C ABI. The Python wrapper checks it after loading.
 pub const SB_ABI_VERSION: u32 = 1;
@@ -159,6 +178,11 @@ pub const SB_ERR_NO_REFERENCE: i32 = -9;
 pub const SB_ERR_PANIC: i32 = -10;
 /// `SB_ERR_TABLE_FULL`: the handle table has no free slot.
 pub const SB_ERR_TABLE_FULL: i32 = -11;
+/// `SB_ERR_EPISODE_ENDED`: a teacher action was asked for after the terminal outcome.
+pub const SB_ERR_EPISODE_ENDED: i32 = -12;
+
+/// `SB_MAX_HANDLES`: the largest number of live handles. One more gives `SB_ERR_TABLE_FULL`.
+pub const SB_MAX_HANDLES: u32 = 65_536;
 
 /// `SB_FLAG_TEACHER`: keep a classical pilot in step with this flight.
 pub const SB_FLAG_TEACHER: u32 = 1;
@@ -200,7 +224,7 @@ pub struct SbMetrics {
     pub elapsed_ticks: u64,
     /// Total delivered impulse (N s).
     pub total_impulse_n_s: f64,
-    /// Remaining impulse budget (N s).
+    /// Remaining impulse budget (N s): the referee's exact value, not the display's rounded one.
     pub remaining_impulse_n_s: f64,
     /// Accepted turns.
     pub turns_taken: u32,
@@ -232,6 +256,7 @@ pub struct SbTurn {
     pub detail: i32,
 }
 
+/// Returns `SB_ABI_VERSION`.
 // reason: the exported symbol name must stay fixed so the host can find it.
 #[unsafe(no_mangle)]
 pub extern "C" fn sb_abi_version() -> u32 {
@@ -242,9 +267,13 @@ pub extern "C" fn sb_abi_version() -> u32 {
 ///
 /// Writes the new handle to `*out_handle` on `SB_OK`. Any flag bit other than `SB_FLAG_TEACHER`
 /// gives `SB_ERR_BAD_ARGUMENT`. A full table gives `SB_ERR_TABLE_FULL`.
+///
+/// # Safety
+///
+/// `out_handle` must be null or valid for one `u64` write.
 // reason: the exported symbol name must stay fixed so the host can find it.
 #[unsafe(no_mangle)]
-pub extern "C" fn sb_new(tier: u32, seed: u64, flags: u32, out_handle: *mut u64) -> i32 {
+pub unsafe extern "C" fn sb_new(tier: u32, seed: u64, flags: u32, out_handle: *mut u64) -> i32 {
     let _ = (tier, seed, flags, out_handle);
     todo!()
 }
@@ -263,9 +292,13 @@ pub extern "C" fn sb_free(handle: u64) -> i32 {
 ///
 /// The copy has the episode, the pilot, the cached decision and the reference flight. The two
 /// handles are independent afterwards.
+///
+/// # Safety
+///
+/// `out_handle` must be null or valid for one `u64` write.
 // reason: the exported symbol name must stay fixed so the host can find it.
 #[unsafe(no_mangle)]
-pub extern "C" fn sb_clone(handle: u64, out_handle: *mut u64) -> i32 {
+pub unsafe extern "C" fn sb_clone(handle: u64, out_handle: *mut u64) -> i32 {
     let _ = (handle, out_handle);
     todo!()
 }
@@ -273,9 +306,14 @@ pub extern "C" fn sb_clone(handle: u64, out_handle: *mut u64) -> i32 {
 /// Writes the brief text of `handle`, with the action grammar in `encoding`, into `buf`.
 ///
 /// Sets `*out_len` to the byte length on `SB_OK`. See the crate documentation for the buffer rule.
+///
+/// # Safety
+///
+/// `buf` must be null or valid for `cap` byte writes, and `out_len` null or valid for one `usize`
+/// write.
 // reason: the exported symbol name must stay fixed so the host can find it.
 #[unsafe(no_mangle)]
-pub extern "C" fn sb_brief_text(
+pub unsafe extern "C" fn sb_brief_text(
     handle: u64,
     encoding: u32,
     buf: *mut u8,
@@ -289,9 +327,14 @@ pub extern "C" fn sb_brief_text(
 /// Writes the current display text of `handle` into `buf`.
 ///
 /// The display is the one `Episode::observe` returns. Sets `*out_len` on `SB_OK`.
+///
+/// # Safety
+///
+/// `buf` must be null or valid for `cap` byte writes, and `out_len` null or valid for one `usize`
+/// write.
 // reason: the exported symbol name must stay fixed so the host can find it.
 #[unsafe(no_mangle)]
-pub extern "C" fn sb_display_text(
+pub unsafe extern "C" fn sb_display_text(
     handle: u64,
     buf: *mut u8,
     cap: usize,
@@ -308,9 +351,14 @@ pub extern "C" fn sb_display_text(
 /// is written with `detail` set, `elapsed_turn_ticks` 0, `interrupt` 0, `interrupt_arg` 0, and
 /// `outcome` set to the episode's current outcome. Other errors leave `*out` untouched. The text
 /// need not be NUL-terminated. Bytes that are not UTF-8 give `SB_ERR_NOT_UTF8`.
+///
+/// # Safety
+///
+/// `action` must be null or valid for `len` byte reads, and `out` null or valid for one `SbTurn`
+/// write.
 // reason: the exported symbol name must stay fixed so the host can find it.
 #[unsafe(no_mangle)]
-pub extern "C" fn sb_step_text(
+pub unsafe extern "C" fn sb_step_text(
     handle: u64,
     encoding: u32,
     action: *const u8,
@@ -322,17 +370,25 @@ pub extern "C" fn sb_step_text(
 }
 
 /// Writes the metrics of `handle` to `*out` on `SB_OK`.
+///
+/// # Safety
+///
+/// `out` must be null or valid for one `SbMetrics` write.
 // reason: the exported symbol name must stay fixed so the host can find it.
 #[unsafe(no_mangle)]
-pub extern "C" fn sb_metrics(handle: u64, out: *mut SbMetrics) -> i32 {
+pub unsafe extern "C" fn sb_metrics(handle: u64, out: *mut SbMetrics) -> i32 {
     let _ = (handle, out);
     todo!()
 }
 
 /// Writes the five canonical hashes of `handle` to `*out` on `SB_OK`.
+///
+/// # Safety
+///
+/// `out` must be null or valid for one `SbHashes` write.
 // reason: the exported symbol name must stay fixed so the host can find it.
 #[unsafe(no_mangle)]
-pub extern "C" fn sb_hashes(handle: u64, out: *mut SbHashes) -> i32 {
+pub unsafe extern "C" fn sb_hashes(handle: u64, out: *mut SbHashes) -> i32 {
     let _ = (handle, out);
     todo!()
 }
@@ -343,10 +399,16 @@ pub extern "C" fn sb_hashes(handle: u64, out: *mut SbHashes) -> i32 {
 /// classical decision runs once per turn, as described in the teacher semantics. The result is
 /// projected by `project_to_ladder16` first when `encoding` is `SB_ENCODING_LADDER16`. Sets
 /// `*out_len` on `SB_OK`. Without `SB_FLAG_TEACHER` on the handle this gives `SB_ERR_NO_TEACHER`.
-/// The oracle on a handle without a strict reference flight gives `SB_ERR_NO_REFERENCE`.
+/// After the terminal outcome it gives `SB_ERR_EPISODE_ENDED`. The oracle on a handle without a
+/// strict reference flight gives `SB_ERR_NO_REFERENCE`.
+///
+/// # Safety
+///
+/// `buf` must be null or valid for `cap` byte writes, and `out_len` null or valid for one `usize`
+/// write.
 // reason: the exported symbol name must stay fixed so the host can find it.
 #[unsafe(no_mangle)]
-pub extern "C" fn sb_teacher_action_text(
+pub unsafe extern "C" fn sb_teacher_action_text(
     handle: u64,
     teacher: u32,
     param: u32,
@@ -362,11 +424,16 @@ pub extern "C" fn sb_teacher_action_text(
 /// Writes a one-line English description of `status` into `buf`, and sets `*out_len`.
 ///
 /// For `SB_ERR_ACTION_PARSE` and `SB_ERR_COMMAND`, `detail` selects the variant by the numbers in
-/// the crate documentation. Other statuses ignore `detail`. An unknown status, or an out-of-range
-/// detail, gives `SB_ERR_BAD_ARGUMENT`.
+/// the crate documentation. Other statuses ignore `detail`. `SB_OK` is a known status. An unknown
+/// status, or an out-of-range detail, gives `SB_ERR_BAD_ARGUMENT`. The call needs no handle.
+///
+/// # Safety
+///
+/// `buf` must be null or valid for `cap` byte writes, and `out_len` null or valid for one `usize`
+/// write.
 // reason: the exported symbol name must stay fixed so the host can find it.
 #[unsafe(no_mangle)]
-pub extern "C" fn sb_status_text(
+pub unsafe extern "C" fn sb_status_text(
     status: i32,
     detail: i32,
     buf: *mut u8,

@@ -4,6 +4,11 @@
 //! Grammar. `SP` is one or more spaces or tabs, and counts as one separator. Leading and trailing
 //! ASCII whitespace is ignored. Anything else is an error, and an error is never read as a coast.
 //!
+//! Tokens. The text is first trimmed of the bytes that `u8::is_ascii_whitespace` accepts (space,
+//! tab, `\n`, form feed and `\r`). What remains is split into tokens at every run of spaces and
+//! tabs. Any other byte, a line break inside the text included, belongs to the token it stands
+//! in, and that token then fails by the rules of [`ActionParseError`].
+//!
 //! ```text
 //! action  := "coast" SP ticks
 //!          | "fire" SP pulse (SP pulse)* SP "coast" SP ticks
@@ -38,9 +43,27 @@ pub const COAST_LADDER16: [u32; 16] = [
 
 /// Why action text was refused.
 ///
-/// Precedence: the variant reported is the first one that applies while reading the text left to
-/// right. A ladder error is reported only when the syntax is otherwise valid. The numbering that
-/// `SB_ERR_ACTION_PARSE` uses in `crates/ffi` is this declaration order, starting at `1`.
+/// The text is read token by token, left to right, and the first failure is reported:
+///
+/// 1. No token: `Empty`.
+/// 2. The first token is neither `coast` nor `fire`: `UnknownKeyword`.
+/// 3. After the token `coast`, in either form: no next token, or a next token that is not a
+///    canonical `u32`, is `BadTicks`. Any token after the tick count is `TrailingText`.
+/// 4. After `fire`: when no pulse has been read yet and the text ends or the next token is
+///    `coast`, the error is `MissingPulse`. When the text ends after at least one pulse, it is
+///    `MissingCoast`. Every other token that is not exactly `coast` is read as a pulse.
+/// 5. A pulse token is split at its first `:`. A token with no `:` is `BadPulse`. The part before
+///    the `:` must be one of the strings `0` to `15`, else `BadJet`. A jet that an earlier pulse
+///    named is `DuplicateJet`. The part after the first `:`, to the end of the token, must be a
+///    canonical `u32`, else `BadTicks`. A tick count of zero is `ZeroPulse`. These checks run in
+///    this order for each pulse, so `0:7:1` is `BadTicks` and `:7` is `BadJet`.
+/// 6. Only when the whole line has passed: under `Ladder16` the pulses are checked in the order
+///    they appear in the text, and the first one off the ladder is `PulseOffLadder`. The coast is
+///    checked last, as `CoastOffLadder`.
+///
+/// A canonical `u32` is one or more ASCII digits with no sign and no leading zero (a lone `0` is
+/// allowed) whose value fits `u32`. The numbering that `SB_ERR_ACTION_PARSE` uses in `crates/ffi`
+/// is this declaration order, starting at `1`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ActionParseError {
     /// No token remains after trimming ASCII whitespace.
@@ -66,7 +89,7 @@ pub enum ActionParseError {
         /// The jet whose pulse is zero.
         jet: u8,
     },
-    /// `fire` has pulses but no `coast` keyword after them.
+    /// `fire` has pulses, but the text ends before a `coast` keyword.
     MissingCoast,
     /// Text remains after the coast tick count.
     TrailingText,
@@ -136,15 +159,25 @@ pub fn parse_action(text: &str, encoding: ActionEncoding) -> Result<Command, Act
 
 /// Returns the nearest legal `Ladder16` command to `cmd`, for a turn capped at `max_turn_ticks`.
 ///
-/// Rule. For each jet with `on_ticks > 0`, take the value in [`ON_LADDER16`] nearest in
-/// `|ln(a) - ln(b)|`, the lowest value on a tie. A jet at `0` stays `0`. The coast `0` stays `0`.
-/// Otherwise the coast is the non-zero value in [`COAST_LADDER16`] nearest in the same measure,
-/// the lowest on a tie. If the projected coast exceeds `max_turn_ticks - max(on)` (projected
-/// values), it becomes the largest ladder coast that fits, or `0` if none fits. If no jet fires
-/// and the coast is `0`, the coast becomes `COAST_LADDER16[1]`.
+/// Rule, applied in this order:
 ///
-/// The pulses are never shrunk. If `max(on)` alone exceeds `max_turn_ticks`, the coast is `0` and
-/// the simulator refuses the result. Logarithms use `libm::log`.
+/// 1. Each jet with `on_ticks > 0` takes the value of [`ON_LADDER16`] nearest to it. A jet at `0`
+///    stays `0`.
+/// 2. A coast of `0` stays `0`. Any other coast takes the nearest non-zero value of
+///    [`COAST_LADDER16`].
+/// 3. If the coast from step 2 exceeds `max_turn_ticks - max(on)`, with `max(on)` taken from
+///    step 1, it becomes the largest value of [`COAST_LADDER16`] that does not, `0` included. If
+///    `max(on)` exceeds `max_turn_ticks`, the coast is `0`.
+/// 4. If no jet fires and the coast is now `0`, the coast becomes `COAST_LADDER16[1]`, whatever
+///    `max_turn_ticks` is.
+///
+/// "Nearest" means the smallest `libm::fabs(libm::log(a as f64) - libm::log(b as f64))`. The
+/// ladder is searched in ascending order, and a later value replaces the best one so far only
+/// when it is strictly nearer, so the lower value wins a tie.
+///
+/// The pulses are never shrunk, so the simulator refuses the result when `max(on)` exceeds
+/// `max_turn_ticks`. For a brief with `min_pulse_ticks <= 7` and `max_turn_ticks >= 480`, the
+/// result always passes `validate_command`.
 pub fn project_to_ladder16(cmd: &Command, max_turn_ticks: u32) -> Command {
     let _ = (cmd, max_turn_ticks);
     todo!()

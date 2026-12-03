@@ -21,7 +21,8 @@
 //! and a range that overflows `u64` is an error. `--threads` is the number of worker threads, at
 //! least 1. The output is identical for every thread count. `--flights` names the CSV file, which
 //! is overwritten. `--decisions` is optional and names the JSON-lines file, which is overwritten.
-//! `--encoding` is `ticks` (the default) or `ladder16`, and it sets the action text.
+//! `--encoding` is `ticks` (the default) or `ladder16`. It is passed to `fly`, so under `ladder16`
+//! every executed command is on the ladder, and it sets the encoding of the `action` text.
 //!
 //! Output order: flights in `--tiers` order, then seed ascending. Decision lines follow the same
 //! flight order, then turn ascending.
@@ -29,8 +30,8 @@
 //! Flight CSV. One header row, then one row per flight, with these columns in this order:
 //!
 //! ```text
-//! tier,seed,teacher,strict,outcome,turns,ticks,impulse_n_s,holds_completed,safety_violations,
-//! config_hash,truth_hash,display_hash,command_hash,outcome_hash
+//! tier,seed,teacher,encoding,strict,outcome,turns,ticks,impulse_n_s,holds_completed,
+//! safety_violations,reference_turns,config_hash,truth_hash,display_hash,command_hash,outcome_hash
 //! ```
 //!
 //! `teacher` is `classical`, `rule:N`, `random` or `oracle`. `strict` is `1` or `0`. `outcome` is
@@ -38,11 +39,13 @@
 //! `timeout`, or `in_flight` when the flight reached `MAX_TURNS_PER_FLIGHT`. `holds_completed` is a
 //! decimal bitmask in which bit `i` is set when hold `i` (250 m, 30 m, 10 m) completed.
 //! `impulse_n_s` is written with `Display` for `f64`. Each hash is 16 lowercase hex digits.
+//! `encoding` is `ticks` or `ladder16`. `reference_turns` is the `turns` of
+//! `FlightSummary::reference`, and it is empty when that is `None`.
 //!
 //! Decision JSON lines. One object per decision, with these keys in this order: `tier` (number),
 //! `seed` (decimal string), `turn` (number), `display` (the display text, with `\n` escapes),
-//! `action` (`teacher_cmd` in the chosen encoding), and `executed` (`executed_cmd` in the chosen
-//! encoding).
+//! `action` (`executed_cmd` in the chosen encoding, the command that was flown), and `teacher`
+//! (`teacher_cmd`, always in the `Ticks` encoding, because it need not be on the ladder).
 //!
 //! Exit status: 0 on success, 2 for an argument error, and 1 for an I/O error.
 
