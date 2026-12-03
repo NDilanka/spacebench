@@ -382,3 +382,42 @@ Workers never touch this file.
 
 
 
+
+## 2026-12-03 Build step 3: text interface, C library, replay export, label tools
+
+### 2026-12-03T12:20Z Decisions by the person
+
+- The person approved the Build Step 3 order split as drafted by the lead (draft kept outside the repository), and decided the five open points:
+  1. **Deviation from `DESIGN.md` section 5:** Python reaches the simulator through a plain C ABI shared library loaded with `ctypes` (`crates/ffi`, `python/spacebench_ffi`), not through PyO3 and maturin in `crates/py`. Reason: the host that runs flights installs nothing and has no Rust toolchain. PyO3 can still come later for the public harness.
+  2. **Referee read access:** `Episode` gains read-only accessors for `EpisodeTruth` and `Scenario`. The pilot boundary stays a host guarantee. Hidden seeds never enter this repository, and a replay file contains its seed, so no replay of a hidden seed is exported here.
+  3. **Contract version:** `CONTRACT_VERSION` and `REPLAY_VERSION` stay at 1. Orders 3.1 and 3.2 add API and change no hashed byte; the proof is that the five hashes per tier recorded above for `e80ded7` do not move.
+  4. **Toolchain:** this machine's toolchain stays accepted, as in Build Step 2: rustc 1.100.0, Node 22, no `pwsh` (the gate is `sh scripts/check.sh`), worktrees under `/home/boxes/spacebench-wt/`.
+  5. **Verifier:** `pv-sol62-high`, as in Build Step 2.
+- Approved order split (no two orders share a path; the lead alone edits the root `Cargo.toml`, `Cargo.lock`, every crate's `Cargo.toml`, `ORDERS.md`, branches, worktrees and merges):
+  - **Order 3.0 (Contract):** signature-only skeletons of every path below, `todo!()` bodies, grammar and C header as doc comments.
+  - **Order 3.1 (Referee read access):** `crates/dock/src/episode.rs`.
+  - **Order 3.2 (Executed-command hook):** `crates/dock/src/pilot/mod.rs`.
+  - **Order 3.3 (Text interface):** `crates/text/**`.
+  - **Order 3.4 (C ABI library):** `crates/ffi/**`, `python/spacebench_ffi/**`.
+  - **Order 3.5 (Replay and truth export):** `crates/export/**`.
+  - **Order 3.6 (Baselines and oracle labels):** `crates/labels/**`.
+  - **Order 3.7 (Wasm step and observe):** `crates/wasm/**`, `scripts/**`.
+  - **Order 3.V (Blind conformance + cross-lab review):** `crates/*/tests/step3_*` + read-only verification by `pv-sol62-high`.
+- Dependencies: 3.1, 3.2 and 3.3 need 3.0. 3.4 needs 3.1, 3.2, 3.3 and 3.6. 3.5 needs 3.1 and 3.3. 3.6 needs 3.2 and 3.3. 3.7 needs 3.3. 3.V needs all.
+- Clarifications the lead made to the draft while writing the contract, for the person to see:
+  - The replay export records the five chained hashes after every turn, not every N ticks. `Episode` exposes hashes per turn only, and the truth hash is already chained over every tick.
+  - The text crate also gets `parse_display`, so a test can prove the text loses nothing: the classical pilot flown from parsed text must give the same five hashes.
+  - The 16-level ladder is not a second grammar. Both encodings share one action grammar; the ladder encoding only narrows the legal tick values.
+  - Order 3.4 now depends on Order 3.6, because the library serves the coast rule and the lookahead teacher from `crates/labels` instead of holding a second copy.
+
+### 2026-12-03T12:20Z Order 3.0: contract (signatures only)
+
+- Droid `pv-haiku-xhigh`. Branch `order/3.0`. Worktree `/home/boxes/spacebench-wt/order-3-0`.
+- Intent: freeze names, types, error enums, the text grammar and the C ABI before any body is written, so the parallel orders cannot drift.
+- Lead's part, committed on the branch before the worker starts: root `Cargo.toml` members, `Cargo.lock`, and the `Cargo.toml` of `crates/text`, `crates/labels`, `crates/export`, `crates/ffi` and `crates/wasm`.
+- Allowed paths for the worker: `crates/text/src/**`, `crates/labels/src/**`, `crates/export/src/**`, `crates/ffi/src/**`, `python/spacebench_ffi/**`, `crates/wasm/src/lib.rs`, `crates/dock/src/episode.rs`, `crates/dock/src/pilot/mod.rs`. In the two `crates/dock` files and in `crates/wasm/src/lib.rs` it adds signatures only and changes no existing line.
+- Told: the contract specification written by the lead (`/home/boxes/spacebench-handoff/order-3.0-contract.md`), `AGENTS.md`, and the existing public API of `crates/dock`.
+- Not told: what the Python host is for.
+- Checks: `cargo clippy --workspace --all-targets --locked -- -D warnings`, `cargo clippy --workspace --lib --locked --target wasm32-unknown-unknown -- -D warnings`, `cargo test --workspace --locked --no-run`, `cargo test --locked -p spacebench-core`, `cargo test --locked -p spacebench-dock`.
+- Expected result: compiles; existing `spacebench-core` and `spacebench-dock` tests still pass, because nothing existing calls a new `todo!()` body. Not called working.
+- Before freeze: a read-only critique of the contract by `pv-opus-high`.
