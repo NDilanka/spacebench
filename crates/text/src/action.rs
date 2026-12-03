@@ -138,8 +138,36 @@ pub fn render_action(
     encoding: ActionEncoding,
     out: &mut dyn core::fmt::Write,
 ) -> Result<(), ActionRenderError> {
-    let _ = (cmd, encoding, out);
-    todo!()
+    if encoding == ActionEncoding::Ladder16 {
+        for (jet, &ticks) in (0u8..).zip(cmd.on_ticks.iter()) {
+            if ticks != 0 && !ON_LADDER16.contains(&ticks) {
+                return Err(ActionRenderError::NotOnLadder {
+                    jet: Some(jet),
+                    ticks,
+                });
+            }
+        }
+        if !COAST_LADDER16.contains(&cmd.coast_ticks) {
+            return Err(ActionRenderError::NotOnLadder {
+                jet: None,
+                ticks: cmd.coast_ticks,
+            });
+        }
+    }
+    let coast_ticks = cmd.coast_ticks;
+    let sink = |result: core::fmt::Result| result.map_err(|_| ActionRenderError::Fmt);
+    if cmd.on_ticks.iter().all(|&ticks| ticks == 0) {
+        sink(write!(out, "coast {coast_ticks}"))?;
+    } else {
+        sink(out.write_str("fire"))?;
+        for (jet, &ticks) in (0u8..).zip(cmd.on_ticks.iter()) {
+            if ticks != 0 {
+                sink(write!(out, " {jet}:{ticks}"))?;
+            }
+        }
+        sink(write!(out, " coast {coast_ticks}"))?;
+    }
+    Ok(())
 }
 
 /// Parses one line of action text in `encoding` into a [`Command`].
@@ -153,8 +181,53 @@ pub fn render_action(
 ///
 /// Round trip: for every `Command` `c`, `parse_action(render_action(c, Ticks), Ticks) == Ok(c)`.
 pub fn parse_action(text: &str, encoding: ActionEncoding) -> Result<Command, ActionParseError> {
-    let _ = (text, encoding);
-    todo!()
+    let mut tokens = text
+        .trim_ascii()
+        .split([' ', '\t'])
+        .filter(|token| !token.is_empty())
+        .peekable();
+    let keyword = tokens.next().ok_or(ActionParseError::Empty)?;
+    let mut pulses = [(0u8, 0u32); 16];
+    let mut count = 0usize;
+    if keyword == "fire" {
+        let mut seen: u16 = 0;
+        loop {
+            match tokens.peek().copied() {
+                None if count == 0 => return Err(ActionParseError::MissingPulse),
+                None => return Err(ActionParseError::MissingCoast),
+                Some("coast") if count == 0 => return Err(ActionParseError::MissingPulse),
+                Some("coast") => break,
+                Some(token) => {
+                    tokens.next();
+                    // count stays below 16: each pulse names a new jet, and there are 16 jets.
+                    pulses[count] = parse_pulse(token, &mut seen)?;
+                    count += 1;
+                }
+            }
+        }
+        tokens.next();
+    } else if keyword != "coast" {
+        return Err(ActionParseError::UnknownKeyword);
+    }
+    let coast_ticks = read_coast_ticks(&mut tokens)?;
+    if encoding == ActionEncoding::Ladder16 {
+        for &(jet, ticks) in &pulses[..count] {
+            if !ON_LADDER16.contains(&ticks) {
+                return Err(ActionParseError::PulseOffLadder { jet, ticks });
+            }
+        }
+        if !COAST_LADDER16.contains(&coast_ticks) {
+            return Err(ActionParseError::CoastOffLadder { ticks: coast_ticks });
+        }
+    }
+    let mut cmd = Command {
+        coast_ticks,
+        ..Command::default()
+    };
+    for &(jet, ticks) in &pulses[..count] {
+        cmd.on_ticks[usize::from(jet)] = ticks;
+    }
+    Ok(cmd)
 }
 
 /// Returns the nearest legal `Ladder16` command to `cmd`, for a turn capped at `max_turn_ticks`.
@@ -179,8 +252,31 @@ pub fn parse_action(text: &str, encoding: ActionEncoding) -> Result<Command, Act
 /// `max_turn_ticks`. For a brief with `min_pulse_ticks <= 7` and `max_turn_ticks >= 480`, the
 /// result always passes `validate_command`.
 pub fn project_to_ladder16(cmd: &Command, max_turn_ticks: u32) -> Command {
-    let _ = (cmd, max_turn_ticks);
-    todo!()
+    let mut projected = Command::default();
+    let mut max_on = 0u32;
+    for (slot, &ticks) in projected.on_ticks.iter_mut().zip(cmd.on_ticks.iter()) {
+        if ticks != 0 {
+            *slot = nearest_ladder_value(&ON_LADDER16, ticks);
+            if *slot > max_on {
+                max_on = *slot;
+            }
+        }
+    }
+    let mut coast = if cmd.coast_ticks == 0 {
+        0
+    } else {
+        nearest_ladder_value(&COAST_LADDER16[1..], cmd.coast_ticks)
+    };
+    if max_on > max_turn_ticks {
+        coast = 0;
+    } else if coast > max_turn_ticks - max_on {
+        coast = largest_coast_at_most(max_turn_ticks - max_on);
+    }
+    if max_on == 0 && coast == 0 {
+        coast = COAST_LADDER16[1];
+    }
+    projected.coast_ticks = coast;
+    projected
 }
 
 /// Writes a one-line English reason for a rejected action, for showing to the pilot.
@@ -190,8 +286,44 @@ pub fn describe_action_parse_error(
     err: &ActionParseError,
     out: &mut dyn core::fmt::Write,
 ) -> core::fmt::Result {
-    let _ = (err, out);
-    todo!()
+    match err {
+        ActionParseError::Empty => {
+            out.write_str("the action is empty; write coast N or fire J:N ... coast N")
+        }
+        ActionParseError::UnknownKeyword => {
+            out.write_str("the action must start with the keyword coast or fire")
+        }
+        ActionParseError::MissingPulse => {
+            out.write_str("fire needs at least one pulse written jet:ticks before coast")
+        }
+        ActionParseError::BadPulse => out.write_str("a pulse must be written jet:ticks"),
+        ActionParseError::BadJet => {
+            out.write_str("a jet must be a decimal number from 0 to 15 with no sign or leading zero")
+        }
+        ActionParseError::DuplicateJet { jet } => {
+            write!(out, "jet {jet} is named by more than one pulse")
+        }
+        ActionParseError::BadTicks => out.write_str(
+            "a tick count must be an unsigned decimal with no sign or leading zero that fits in 32 bits",
+        ),
+        ActionParseError::ZeroPulse { jet } => {
+            write!(out, "the pulse of jet {jet} has zero ticks")
+        }
+        ActionParseError::MissingCoast => {
+            out.write_str("fire must end with coast and a tick count")
+        }
+        ActionParseError::TrailingText => {
+            out.write_str("text follows the coast tick count")
+        }
+        ActionParseError::PulseOffLadder { jet, ticks } => write!(
+            out,
+            "the pulse of jet {jet} ({ticks} ticks) is not on the Ladder16 pulse set"
+        ),
+        ActionParseError::CoastOffLadder { ticks } => write!(
+            out,
+            "the coast ({ticks} ticks) is not on the Ladder16 coast set"
+        ),
+    }
 }
 
 /// Writes a one-line English reason for a rejected command, for showing to the pilot.
@@ -202,6 +334,108 @@ pub fn describe_command_error(
     err: &CommandError,
     out: &mut dyn core::fmt::Write,
 ) -> core::fmt::Result {
-    let _ = (err, out);
-    todo!()
+    match err {
+        CommandError::ZeroDuration => out.write_str(
+            "the command lasts zero ticks: no jet fires and the coast is zero",
+        ),
+        CommandError::PulseBelowMinimum { jet, ticks } => write!(
+            out,
+            "the pulse of jet {jet} ({ticks} ticks) is shorter than the minimum pulse width"
+        ),
+        CommandError::DurationOverflow => out.write_str(
+            "the longest pulse plus the coast does not fit in 32 bits",
+        ),
+        CommandError::ExceedsTurnCap {
+            total_ticks,
+            cap_ticks,
+        } => write!(
+            out,
+            "the turn lasts {total_ticks} ticks, more than the turn cap of {cap_ticks} ticks"
+        ),
+        CommandError::EpisodeAlreadyEnded => {
+            out.write_str("the episode has already ended, so no turn can be taken")
+        }
+    }
+}
+
+/// Returns the entry of `ladder` nearest to `value` by the log metric. Ties go to the earlier
+/// entry, because a later entry replaces the best one only when it is strictly nearer.
+fn nearest_ladder_value(ladder: &[u32], value: u32) -> u32 {
+    let target = libm::log(f64::from(value));
+    let mut best = ladder[0];
+    let mut best_distance = libm::fabs(libm::log(f64::from(best)) - target);
+    for &candidate in &ladder[1..] {
+        let distance = libm::fabs(libm::log(f64::from(candidate)) - target);
+        if distance < best_distance {
+            best = candidate;
+            best_distance = distance;
+        }
+    }
+    best
+}
+
+/// Returns the largest entry of `COAST_LADDER16` that does not exceed `cap`. Zero is always a
+/// candidate, so the result exists for every `cap`.
+fn largest_coast_at_most(cap: u32) -> u32 {
+    let mut best = 0;
+    for &value in &COAST_LADDER16 {
+        if value <= cap {
+            best = value;
+        }
+    }
+    best
+}
+
+/// Reads the tick count that follows the `coast` keyword, and refuses any token after it.
+fn read_coast_ticks<'a, I>(tokens: &mut I) -> Result<u32, ActionParseError>
+where
+    I: Iterator<Item = &'a str>,
+{
+    let token = tokens.next().ok_or(ActionParseError::BadTicks)?;
+    let ticks = parse_canonical_u32(token).ok_or(ActionParseError::BadTicks)?;
+    if tokens.next().is_some() {
+        return Err(ActionParseError::TrailingText);
+    }
+    Ok(ticks)
+}
+
+/// Reads one `jet:ticks` token. The checks run in the order of the [`ActionParseError`] rules.
+fn parse_pulse(token: &str, seen: &mut u16) -> Result<(u8, u32), ActionParseError> {
+    let (jet_text, tick_text) = token.split_once(':').ok_or(ActionParseError::BadPulse)?;
+    let jet = parse_jet(jet_text).ok_or(ActionParseError::BadJet)?;
+    let bit = 1u16 << jet;
+    if *seen & bit != 0 {
+        return Err(ActionParseError::DuplicateJet { jet });
+    }
+    *seen |= bit;
+    let ticks = parse_canonical_u32(tick_text).ok_or(ActionParseError::BadTicks)?;
+    if ticks == 0 {
+        return Err(ActionParseError::ZeroPulse { jet });
+    }
+    Ok((jet, ticks))
+}
+
+/// Reads a jet written as a canonical decimal in `0..=15`.
+fn parse_jet(text: &str) -> Option<u8> {
+    let value = parse_canonical_u32(text)?;
+    u8::try_from(value).ok().filter(|&jet| jet <= 15)
+}
+
+/// Reads an unsigned decimal in canonical form: one or more ASCII digits, no sign, no leading
+/// zero unless the whole text is `0`, and a value that fits `u32`.
+fn parse_canonical_u32(text: &str) -> Option<u32> {
+    let bytes = text.as_bytes();
+    if bytes.is_empty() || (bytes.len() > 1 && bytes[0] == b'0') {
+        return None;
+    }
+    let mut value: u32 = 0;
+    for &byte in bytes {
+        if !byte.is_ascii_digit() {
+            return None;
+        }
+        value = value
+            .checked_mul(10)?
+            .checked_add(u32::from(byte - b'0'))?;
+    }
+    Some(value)
 }
