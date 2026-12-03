@@ -32,6 +32,9 @@ SB_ERR_NO_TEACHER = -8
 SB_ERR_NO_REFERENCE = -9
 SB_ERR_PANIC = -10
 SB_ERR_TABLE_FULL = -11
+SB_ERR_EPISODE_ENDED = -12
+
+MAX_HANDLES = 65536
 
 FLAG_TEACHER = 1
 
@@ -85,9 +88,16 @@ class SbTurn(ctypes.Structure):
 class SpaceBenchError(Exception):
     """A non-OK status from the library.
 
-    The status is the SB_ERR_* code. For SB_ERR_ACTION_PARSE and SB_ERR_COMMAND, the detail is the
-    SbTurn.detail number described in crates/ffi/src/lib.rs. Otherwise the detail is None.
+    The attribute status is the SB_ERR_* code. For SB_ERR_ACTION_PARSE and SB_ERR_COMMAND, the
+    attribute detail is the SbTurn.detail number described in crates/ffi/src/lib.rs. Otherwise
+    detail is None. The attribute message is the text of sb_status_text, or "" if none was read.
     """
+
+    def __init__(self, status: int, detail: int | None = None, message: str = "") -> None:
+        super().__init__(status, detail, message)
+        self.status = status
+        self.detail = detail
+        self.message = message
 
 
 # Prototypes that load_library() applies to the loaded library: (name, argtypes, restype).
@@ -199,7 +209,8 @@ class Flight:
         """Returns the action text of the teacher's command for the current turn.
 
         teacher is one of TEACHER_CLASSICAL, TEACHER_COAST_RULE or TEACHER_BUDGET_ORACLE, and param
-        is as described in crates/ffi/src/lib.rs. Requires teacher=True in the constructor.
+        is as described in crates/ffi/src/lib.rs. Requires teacher=True in the constructor. After
+        the terminal outcome it raises SpaceBenchError with status SB_ERR_EPISODE_ENDED.
         """
         raise NotImplementedError("contract only: Flight.teacher_action is not implemented")
 

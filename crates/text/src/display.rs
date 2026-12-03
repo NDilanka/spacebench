@@ -40,9 +40,19 @@
 //! `failed_fuel_exhausted` or `failed_timeout`.
 //!
 //! The display text contains no value that is not a field of `PilotDisplay`.
+//!
+//! Lines. A line is the text up to and including its `\n`. Text that stops before the `\n` of
+//! line `k` has no line `k`. The tokens of a line are separated by exactly one space.
 
 use spacebench_dock::PilotDisplay;
 use spacebench_dock::sensor::DisplayPrecision;
+
+/// Largest magnitude of the integer `libm::round(value / quantum)` that display text carries.
+///
+/// Below this bound the lossless rule holds for every quantum `1e-k`, `k` in `0..=9`: the product
+/// `(integer as f64) * quantum` and the quotient back are exact enough to give the same bits. A
+/// numeric probe over those quanta found the first failures at magnitudes of `2^51` and above.
+pub const MAX_FIXED_INTEGER: u64 = 1 << 50;
 
 /// A quantum that cannot be used to write or read fixed-point display text.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -63,6 +73,13 @@ pub enum DisplayRenderError {
     Fmt,
     /// A quantum in the precision cannot be used.
     Precision(PrecisionError),
+    /// A value has no display text: a float that is not finite, a float whose rounded integer
+    /// exceeds [`MAX_FIXED_INTEGER`] in magnitude, or a `HoldAcquired` index above `2`.
+    /// `build_display` never produces one.
+    Unrepresentable {
+        /// The label of the value in the layout, for example `range_m`, `y` or `ended`.
+        field: &'static str,
+    },
 }
 
 /// What is wrong with one field of a display line.
@@ -78,11 +95,19 @@ pub enum FieldCause {
     NegativeZero,
     /// A value outside the allowed set (zone, interrupt, `done`/`open`, `yes`/`no`, `on`/`off`).
     Enum,
-    /// An integer that does not fit its type.
+    /// An unsigned integer that does not fit its type (`u64` for `tick` and `meas_tick`, `u32`
+    /// for the ticks of `last_turn`), or a fixed-point number whose digits, read as one integer
+    /// without the decimal point, exceed [`MAX_FIXED_INTEGER`].
     Overflow,
 }
 
 /// Why [`parse_display`] refused the text.
+///
+/// What is contractual: whether the text is refused, the variant, and its `line`. For `BadField`,
+/// `field` is the label that precedes the bad token on its line (or the label the layout expects
+/// at that place, with cause `Label`), and `cause` is the first [`FieldCause`] that applies. Tests
+/// written from this documentation should check `field` and `cause` only for a single wrong
+/// token in an otherwise valid text.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DisplayParseError {
     /// The text ended before line `line` (1-based, in `1..=15`).
@@ -111,13 +136,15 @@ pub enum DisplayParseError {
 
 /// Writes `display` as the fifteen lines of the layout in the module documentation.
 ///
-/// The precision is checked before the first byte is written. Each `<s>` value is written as
-/// `libm::round(value / quantum)` times the quantum, with the decimal point and digits that the
-/// quantum needs. The lossless rule below is the contract for the rounded integer; this doc does
-/// not assert exactness for any particular value.
+/// The precision and every value are checked before the first byte is written, so an error
+/// other than `Fmt` leaves `out` untouched. Each `<s>` value is written as the integer
+/// `libm::round(value / quantum)`, with the decimal point placed for the quantum. A value that
+/// has no text gives [`DisplayRenderError::Unrepresentable`].
 ///
-/// Lossless: for every `PilotDisplay` that `build_display` produces under the same `precision`,
-/// [`parse_display`] returns the same value, field for field, with every `f64` equal in its bits.
+/// Lossless: for every `PilotDisplay` whose floats are results of `sensor::quantize` under the
+/// same `precision` with rounded integers of at most [`MAX_FIXED_INTEGER`] in magnitude, which
+/// covers everything `build_display` produces, [`parse_display`] returns the same value, field
+/// for field, with every `f64` equal in its bits.
 pub fn render_display(
     display: &PilotDisplay,
     precision: &DisplayPrecision,
@@ -132,6 +159,9 @@ pub fn render_display(
 /// Errors are reported at the first failing line, read left to right, field by field. A value is
 /// read as `(integer as f64) * quantum`, the same expression that `sensor::quantize` yields for a
 /// quantized value. Text after the fifteenth line gives [`DisplayParseError::TrailingText`].
+///
+/// Canonical form: the parser accepts exactly the texts the renderer writes. If
+/// `parse_display(t, p)` is `Ok(d)`, then `render_display(&d, p, out)` writes `t` byte for byte.
 pub fn parse_display(
     text: &str,
     precision: &DisplayPrecision,

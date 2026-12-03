@@ -17,7 +17,8 @@
 //!
 //! The first line is the header, `{"record":"header", ...}`. It has the keys `export_version`,
 //! `contract_version`, `replay_version`, `text_version`, `tier`, `seed`, `config_hash`, `source`
-//! (`"classical"`, `"random"` or `"commands"`), and `brief` (the brief text, JSON-escaped).
+//! (`"classical"`, `"random"` or `"commands"`), `random_seed` (the random pilot's seed as a decimal
+//! string, present only when `source` is `"random"`), and `brief` (the brief text, JSON-escaped).
 //!
 //! Then come turn records, `{"record":"turn", ...}`, one for turn 0 (the reset state) and one for
 //! each accepted turn in order. Their keys are:

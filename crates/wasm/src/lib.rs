@@ -329,7 +329,8 @@ pub extern "C" fn spacebench_text_action_ptr() -> *mut u8 {
     todo!()
 }
 
-/// Capacity in bytes of the scratch buffer. A `len` above it is refused with `4`.
+/// Capacity in bytes of the scratch buffer, at least `256`, which holds the longest canonical
+/// action. A `len` above it is refused with `4`.
 // reason: fixed Wasm export symbol required by the browser viewer.
 #[unsafe(no_mangle)]
 pub extern "C" fn spacebench_text_action_cap() -> u32 {

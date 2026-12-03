@@ -11,6 +11,7 @@ use spacebench_dock::{
     ClassicalPilot, Command, Episode, EpisodeHashes, EpisodeMetrics, PilotDisplay,
     TerminalOutcome, Tier,
 };
+use spacebench_text::ActionEncoding;
 
 /// Hard cap on accepted turns in one labelled flight.
 ///
@@ -41,8 +42,9 @@ pub struct ReferenceFlight {
 /// Turns, ticks and impulse of the unmodified classical pilot on `(tier, seed)`, or `None` if
 /// that flight is not a strict success.
 ///
-/// Contract: computed by flying [`Teacher::Classical`] on `(tier, seed)` and applying
-/// [`is_strict_success`] to the final metrics. A pure function of its inputs.
+/// Contract: computed by flying [`Teacher::Classical`] on `(tier, seed)` under
+/// `ActionEncoding::Ticks` and applying [`is_strict_success`] to the final metrics. A pure
+/// function of its inputs.
 pub fn reference_flight(tier: Tier, seed: u64) -> Option<ReferenceFlight> {
     let _ = (tier, seed);
     todo!()
@@ -87,7 +89,17 @@ pub const DEFAULT_ORACLE_BUDGET: OracleBudget = OracleBudget {
 ///
 /// Among the qualifying candidates the one with the fewest total turns wins, and the longer coast
 /// wins a tie. With no qualifying candidate, or for a command that fires a jet, `proposed` is
-/// returned.
+/// returned. `proposed` is also returned unchanged when `episode` has already ended, or when
+/// `proposed` is a coast of `0` ticks.
+///
+/// Exact terms. "Total turns", "total impulse" and "total ticks" are `turns_taken`,
+/// `total_impulse_n_s` and `elapsed_ticks` of the candidate flight's final `metrics()`, so they
+/// count the whole flight from tick 0. The two budget tests are
+/// `total_impulse_n_s <= budget.impulse_factor * reference.impulse_n_s` and
+/// `(elapsed_ticks as f64) <= budget.time_factor * (reference.ticks as f64)`. A candidate flight
+/// stops at its terminal outcome. One that reaches [`MAX_TURNS_PER_FLIGHT`] accepted turns in
+/// total without ending does not qualify. After the candidate turn, the copied pilot's own
+/// decisions are stepped exactly as decided, in raw ticks, with no ladder projection.
 ///
 /// Contract: `episode` and `pilot` are shared references and are not modified. The result is a
 /// pure function of the arguments.
@@ -147,6 +159,9 @@ pub struct FlightSummary {
     pub safety_violations: u32,
     /// Final canonical hashes.
     pub hashes: EpisodeHashes,
+    /// The reference flight the oracle used. `None` for every teacher other than `BudgetOracle`,
+    /// and for `BudgetOracle` when the classical flight on `(tier, seed)` is not a strict success.
+    pub reference: Option<ReferenceFlight>,
 }
 
 /// One labelled decision, as passed to the callback of [`fly`].
@@ -158,32 +173,45 @@ pub struct DecisionRecord<'a> {
     pub tick: u64,
     /// The display the decision was made from.
     pub display: &'a PilotDisplay,
-    /// The command the teacher's pilot decided, before any rule of the teacher changed it.
+    /// The command the teacher's pilot decided, before any rule of the teacher and before any
+    /// ladder projection.
     pub teacher_cmd: Command,
-    /// The command that is stepped this turn. Equal to `teacher_cmd` unless the teacher's rule
-    /// changed it.
+    /// The command that is stepped this turn: `teacher_cmd` after the teacher's rule and, under
+    /// `Ladder16`, after `project_to_ladder16`.
     pub executed_cmd: Command,
 }
 
 /// Flies `teacher` on `(tier, seed)`, calling `on_decision` once per turn before the step.
 ///
-/// Per turn, in this order: the teacher's pilot decides from the current display (the classical
-/// pilot for `Classical`, `CoastRule` and `BudgetOracle`; the random pilot for `Random`). That
-/// decision is `teacher_cmd`. The teacher's rule then gives `executed_cmd`, which is the classical
-/// decision for `Classical` and `Random`, [`stretch_pure_coast`] of it for `CoastRule`, and
-/// [`oracle_coast`] of it for `BudgetOracle`. `on_decision` receives the record. The command is
-/// then stepped, and the classical pilot inside is told it through `note_executed`. The classical
-/// pilot is inside every flight, so for `Random` it is kept in step and does not decide.
+/// Per turn, in this order:
+///
+/// 1. The teacher's pilot decides from the current display: the classical pilot for `Classical`,
+///    `CoastRule` and `BudgetOracle`, and the random pilot for `Random`. That decision is
+///    `teacher_cmd`.
+/// 2. The teacher's rule is applied: nothing for `Classical` and `Random`, [`stretch_pure_coast`]
+///    with the brief's `max_turn_ticks` for `CoastRule`, and [`oracle_coast`] for `BudgetOracle`.
+/// 3. Under `ActionEncoding::Ladder16` the result goes through
+///    `spacebench_text::project_to_ladder16` with the brief's `max_turn_ticks`. Under `Ticks` it
+///    is left as it is. This gives `executed_cmd`.
+/// 4. `on_decision` receives the record.
+/// 5. `executed_cmd` is stepped. For the three classical teachers the pilot is then told it
+///    through `note_executed`. A `Random` flight holds no classical pilot.
+///
+/// `BudgetOracle` computes [`reference_flight`] once, before the first turn, and reports it in
+/// [`FlightSummary::reference`]. When it is `None`, step 2 applies nothing, so the flight is the
+/// classical flight under the same `encoding`. The projection of step 3 runs after the oracle, so
+/// the oracle's test was made on the command before projection.
 ///
 /// The flight stops at the first terminal outcome, or after [`MAX_TURNS_PER_FLIGHT`] accepted
-/// turns. The contract does not say what happens to `BudgetOracle` when `reference_flight` gives
-/// `None`.
+/// turns. A command the simulator refuses cannot occur under a generated brief; if one does, the
+/// flight stops there as if the turn cap had been reached.
 pub fn fly(
     tier: Tier,
     seed: u64,
     teacher: Teacher,
+    encoding: ActionEncoding,
     on_decision: &mut dyn FnMut(&DecisionRecord<'_>),
 ) -> FlightSummary {
-    let _ = (tier, seed, teacher, on_decision);
+    let _ = (tier, seed, teacher, encoding, on_decision);
     todo!()
 }
