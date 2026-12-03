@@ -9,6 +9,7 @@
 #   - determinism: Step 1 ABI probe + 15 scripted native-vs-Wasm pairs
 #   - dock_parity: Step 2 6-tier closed-loop native-vs-Wasm + bidirectional
 #                  cross-target action-log replay across all 5 hashes
+#   - text_parity: Step 3 native-vs-Wasm Ticks text per tier, plus the Wasm text-error cases
 #   - certification: 180/180 public certification flights (6 tiers x 30 seeds)
 #
 # Every gate runs even when an earlier one fails. Exit code 1 if any gate fails, else 0.
@@ -252,6 +253,49 @@ function Invoke-DockParityGate {
     return $ok
 }
 
+function Invoke-TextParityGate {
+    if (($null -eq $script:Det) -or (-not $script:Det.NativeBuilt) -or (-not $script:Det.WasmBuilt)) {
+        Write-Host '  skipped (native_hash or wasm artifact missing)'
+        return $false
+    }
+    $ok = $true
+    Write-Host ('  wasm bytes: ' + (Get-Item -LiteralPath $script:Det.WasmFile).Length)
+    $tmpDir = Join-Path ([System.IO.Path]::GetTempPath()) ('spacebench-text-' + [System.Guid]::NewGuid().ToString('N'))
+    $null = New-Item -ItemType Directory -Path $tmpDir -Force
+    try {
+        foreach ($tier in @(1, 2, 3, 4, 5, 6)) {
+            $actions = Join-Path $tmpDir ('native_text_t' + $tier + '.actions')
+            $nText = Get-SingleLine -FilePath $script:Det.NativeExe -Arguments @('--text', "$tier", '0', '--dump-actions', $actions)
+            $wText = Get-SingleLine -FilePath 'node' -Arguments @($script:Det.NodeScript, $script:Det.WasmFile, '--text', "$tier", '0', $actions)
+            $nDock = Get-SingleLine -FilePath $script:Det.NativeExe -Arguments @('--dock', "$tier", '0')
+
+            $dockedOk = ($null -ne $nText) -and ($nText.StartsWith('outcome=Docked holds=7 violations=0 ', [System.StringComparison]::Ordinal))
+            $nBase = $null
+            if ($null -ne $nText) {
+                $cut = $nText.LastIndexOf(' text_fnv=', [System.StringComparison]::Ordinal)
+                if ($cut -ge 0) { $nBase = $nText.Substring(0, $cut) }
+            }
+            if ($dockedOk -and ($nText -ceq $wText) -and ($nBase -ceq $nDock)) {
+                Write-Host ('  tier=' + $tier + ' seed=0 text native+wasm -> match (' + $nText + ')')
+            }
+            else {
+                Write-Host ('  tier=' + $tier + ' seed=0 text -> FAIL')
+                Write-Host ('    native text: ' + $nText)
+                Write-Host ('    wasm text:   ' + $wText)
+                Write-Host ('    native dock: ' + $nDock)
+                $ok = $false
+            }
+        }
+    }
+    finally {
+        Remove-Item -LiteralPath $tmpDir -Recurse -Force -ErrorAction SilentlyContinue
+    }
+    Write-Host '  text-errors (wasm):'
+    $textErrors = Invoke-Tool -FilePath 'node' -Arguments @($script:Det.NodeScript, $script:Det.WasmFile, '--text-errors')
+    if ($textErrors.ExitCode -ne 0) { $ok = $false }
+    return $ok
+}
+
 function Invoke-CertificationGate {
     if (($null -eq $script:Det) -or (-not $script:Det.NativeBuilt)) {
         Write-Host '  skipped (native_hash missing)'
@@ -274,6 +318,7 @@ $gatePhysics = Invoke-Gate -Name 'physics' -Body { Invoke-PhysicsGate }
 $gateClippy = Invoke-Gate -Name 'clippy' -Body { Invoke-ClippyGate }
 $gateDeterminism = Invoke-Gate -Name 'determinism' -Body { Invoke-DeterminismGate }
 $gateDockParity = Invoke-Gate -Name 'dock_parity' -Body { Invoke-DockParityGate }
+$gateTextParity = Invoke-Gate -Name 'text_parity' -Body { Invoke-TextParityGate }
 $gateCertification = Invoke-Gate -Name 'certification' -Body { Invoke-CertificationGate }
 
 $results = [ordered]@{
@@ -281,6 +326,7 @@ $results = [ordered]@{
     clippy        = $gateClippy
     determinism   = $gateDeterminism
     dock_parity   = $gateDockParity
+    text_parity   = $gateTextParity
     certification = $gateCertification
 }
 Write-Host ''
