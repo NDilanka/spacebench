@@ -1,11 +1,11 @@
 //! WebAssembly exports and shared native parity entry points for SpaceBench v2
-//! (`crates/env` and `crates/dock2`).
+//! (`crates/env` and `crates/dock2` Phases 1–4).
 //!
 //! Strictly isolated from frozen v1 `crates/wasm`. Imports nothing so Node
 //! instantiates the `.wasm` module with an empty import object.
 
 use spacebench_core::DT;
-use spacebench_dock2::scripted_dock2_run;
+use spacebench_dock2::{scripted_dock2_run, scripted_sensors_run, scripted_soft_capture_run};
 use spacebench_env::scripted_env_run;
 
 /// Fixed 64-bit ABI probe value confirming u64 return marshaling on native & Wasm.
@@ -32,4 +32,18 @@ pub extern "C" fn spacebench_v2_env_run(seed: u64, ticks: u32) -> u64 {
 #[unsafe(no_mangle)]
 pub extern "C" fn spacebench_v2_dock2_run(seed: u64, ticks: u64) -> u64 {
     scripted_dock2_run(seed, ticks)
+}
+
+/// Runs Phase 3 relative navigation sensor suite (`sensors.rs`) across a conical
+/// orbital eclipse transition and returns the per-tick chained FNV-1a hash.
+#[unsafe(no_mangle)]
+pub extern "C" fn spacebench_v2_sensors_run(seed: u64, ticks: u32) -> u64 {
+    scripted_sensors_run(seed, ticks)
+}
+
+/// Runs Phase 4 6-strut Stewart hexapod compliant soft-capture & hard-capture
+/// simulator (`soft_capture.rs`) and returns the per-tick chained FNV-1a hash.
+#[unsafe(no_mangle)]
+pub extern "C" fn spacebench_v2_soft_capture_run(seed: u64, ticks: u32) -> u64 {
+    scripted_soft_capture_run(seed, ticks)
 }

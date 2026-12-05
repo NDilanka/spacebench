@@ -3,6 +3,7 @@
 
 use spacebench_wasm2::{
     spacebench_v2_abi_probe, spacebench_v2_dock2_run, spacebench_v2_env_run,
+    spacebench_v2_sensors_run, spacebench_v2_soft_capture_run,
 };
 
 fn main() {
@@ -25,8 +26,22 @@ fn main() {
             let ticks: u64 = ticks_s.parse().expect("valid u64 ticks");
             println!("{:016x}", spacebench_v2_dock2_run(seed, ticks));
         }
+        [mode, seed_s, ticks_s] if mode == "--sensors" => {
+            // reason: CLI arguments are validated integers from parity test harness
+            let seed: u64 = seed_s.parse().expect("valid u64 seed");
+            // reason: CLI arguments are validated integers from parity test harness
+            let ticks: u32 = ticks_s.parse().expect("valid u32 ticks");
+            println!("{:016x}", spacebench_v2_sensors_run(seed, ticks));
+        }
+        [mode, seed_s, ticks_s] if mode == "--soft-capture" => {
+            // reason: CLI arguments are validated integers from parity test harness
+            let seed: u64 = seed_s.parse().expect("valid u64 seed");
+            // reason: CLI arguments are validated integers from parity test harness
+            let ticks: u32 = ticks_s.parse().expect("valid u32 ticks");
+            println!("{:016x}", spacebench_v2_soft_capture_run(seed, ticks));
+        }
         _ => {
-            eprintln!("usage: native_v2_hash (--probe | --env <seed> <ticks> | --dock2 <seed> <ticks>)");
+            eprintln!("usage: native_v2_hash (--probe | --env <seed> <ticks> | --dock2 <seed> <ticks> | --sensors <seed> <ticks> | --soft-capture <seed> <ticks>)");
             std::process::exit(2);
         }
     }
