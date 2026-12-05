@@ -693,3 +693,66 @@ Workers never touch this file.
   - Told: `AGENTS.md`, `/home/boxes/spacebench-handoff/order-3.x-rules.md`,
     `/home/boxes/spacebench-handoff/order-3.0-contract.md`, and
     `/home/boxes/spacebench-handoff/order-3.V.md`. Not told: what the Python host is for.
+
+### 2026-12-05T05:10Z Order 3.V receipt and Order 3.8 (dispatched)
+
+- **Order 3.V receipt (`5fc8181` on `order/3.V`, merged to `main` as `fda1e7a`, `--no-ff`, accepted by person):**
+  - Files changed: `crates/dock/tests/step3_referee.rs`, `crates/export/tests/step3_replay.rs`,
+    `crates/ffi/tests/step3_abi.rs`, `crates/ffi/tests/step3_capacity.rs`,
+    `crates/labels/tests/step3_labels.rs`, `crates/text/tests/step3_text.rs`,
+    `python/spacebench_ffi/step3_conformance.py` (7 files, +2341/-0), strictly inside allowed
+    paths; zero production code changed; main tree clean; nothing pushed.
+  - Lead rerun in `/home/boxes/spacebench-wt/order-3-V`: `cargo clippy --workspace --all-targets
+    --locked -- -D warnings` exit 0; 6 Rust conformance binaries (`--release`) 31 passed, 2
+    failed, 4 ignored (6.3 s); 4 ignored heavy conformance tests (`--release -- --ignored`) 4/4
+    passed (48.3 s: 6 pinned replay reflights, pinned + 30 fresh-seed 7000..7004 Dock/text/FFI
+    agreement, oracle fallback on Tier 5 seed 7065); `python3 -B
+    python/spacebench_ffi/step3_conformance.py target/release/libspacebench_dock_ffi.so` exit 0
+    (wrapper + all 6 pinned seed-0 flights match ticks, turns, and all 5 hashes).
+  - Verifier full gate (`sh scripts/check.sh`): 5/6 PASS (`clippy`, `determinism`,
+    `dock_parity`, `text_parity`, `certification`); `physics` failed only on the 2 brief tests
+    below (265 passed, 2 failed, 13 ignored).
+  - Numbered findings disposition (person accepted):
+    1. **Contract failure (`brief.rs:30`, `write_frames`):** omits `tick`, `holds`, `zone`,
+       `last_turn`, and `alarm`. Fails `brief_frames_has_one_entry_for_every_display_line`.
+       Tracked for Order 3.8.
+    2. **Contract failure (`brief.rs:45`, `write_legend`):** omits the 12 non-enum display line
+       names from the one-line legend. Fails `brief_legend_one_line_names_each_display_line`.
+       Tracked for Order 3.8.
+    3. **Ambiguous (`display.rs:78`, explicit scenario `2^51 N s`):** source-only edge case;
+       generated scenarios pass; documented here, no code change.
+    4. **Ambiguous (`ffi/src/lib.rs:91`, teacher retry):** buffer-sizing probe recomputes
+       `decide` on a copy and commits once on `SB_OK` (intentional state safety); no code
+       change.
+    5. **Source-only (`ffi/src/table.rs`):** `u32` generation wraps after `2^32` releases of a
+       single slot; accepted limitation.
+    6. **Ambiguous (`sb_labels` stderr):** CSV/JSONL artifacts verified byte-identical across
+       1 vs 4 threads (`659a70fb...`, `8adaf812...`); stderr progress prints in completion
+       order; no code change.
+    7. **Hygiene note:** `Flight` exposes referee metrics/hashes alongside pilot text; host
+       adapter boundary keeps them out of model prompts.
+  - Expected gate state on `main` after merging `order/3.V`: red on the 2 `step3_text` brief
+    tests until Order 3.8 lands.
+- Worktree `order-3-V` removed after merge; branch `order/3.V` kept.
+
+- **Order 3.8 (Fix brief `frames` and `legend` sections for Order 3.V Findings 1 & 2).** Droid
+  `pv-haiku-xhigh`. Branch `order/3.8`, worktree `/home/boxes/spacebench-wt/order-3-8`, order
+  file `/home/boxes/spacebench-handoff/order-3.8.md`. Base commit: the `main` commit that
+  records these lines.
+  - Allowed paths: `crates/text/src/brief.rs` and `crates/text/tests/brief_text.rs`. Nothing
+    else. Never edit `crates/text/tests/step3_text.rs`, frozen doc comments in `brief.rs`, or
+    any other crate.
+  - Intent: satisfy Order 3.V Findings 1 & 2 cleanly: add concise lines in `write_frames` for
+    the 5 remaining display lines (`tick`, `holds`, `zone`, `last_turn`, `alarm`) so all 15
+    display lines have an entry (plus `origin`), and name all 15 display lines and their
+    allowed values/types in the single line emitted by `write_legend`. Update `brief_text.rs`
+    expectations to match.
+  - Checks: `cargo clippy --workspace --all-targets --locked -- -D warnings`,
+    `cargo clippy --target wasm32-unknown-unknown --lib -p spacebench-text --locked -- -D warnings`,
+    `cargo test --locked -p spacebench-text`, and `sh scripts/check.sh` (or at least
+    `physics`, `clippy`, `text_parity` in full).
+  - Expected result: ALL tests green, including both `brief_frames_has_one_entry_for_every_display_line`
+    and `brief_legend_one_line_names_each_display_line` in unmodified `step3_text.rs`, and
+    `text_parity` native vs Wasm 6/6 PASS.
+  - Told: `AGENTS.md`, `/home/boxes/spacebench-handoff/order-3.x-rules.md`,
+    `/home/boxes/spacebench-handoff/order-3.8.md`.
