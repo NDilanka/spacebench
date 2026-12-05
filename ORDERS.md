@@ -756,3 +756,27 @@ Workers never touch this file.
     `text_parity` native vs Wasm 6/6 PASS.
   - Told: `AGENTS.md`, `/home/boxes/spacebench-handoff/order-3.x-rules.md`,
     `/home/boxes/spacebench-handoff/order-3.8.md`.
+
+### 2026-12-05T06:15Z Order 3.8 receipt (Build Step 3 complete)
+
+- **Order 3.8 receipt (`25d43da` on `order/3.8`, merged to `main` as `3a64b68`, `--no-ff`, accepted by person):**
+  - Files changed: `crates/text/src/brief.rs`, `crates/text/tests/brief_text.rs` (2 files,
+    +38/-15), strictly inside allowed paths; `step3_text.rs` and frozen `render_brief` `///`
+    contract block untouched; 0 non-ASCII bytes; main tree clean; nothing pushed.
+  - Lead rerun in `/home/boxes/spacebench-wt/order-3-8`: native `--all-targets` and wasm32
+    `--lib -p spacebench-text` Clippy `-D warnings` exit 0; `cargo test --locked -p
+    spacebench-text` exit 0 (67 passed, 0 failed, 2 ignored: `action_text` 16, `brief_text` 12,
+    `display_text` 23/1, `flight_text` 3/1, `step3_text` 13/13 — both Order 3.V brief failures
+    now pass).
+- **Gate on `main` after the merge (`3a64b68`, `sh scripts/check.sh` exit 0, log `/tmp/gate_main_3_8.log`):**
+  `PASS physics` (267 passed, 0 failed, 13 ignored: core 50, dock 54/1, export 28/1, ffi 34/3,
+  labels 34/6, text 67/2), `PASS clippy`, `PASS determinism` (15/15 scripted pairs match),
+  `PASS dock_parity` (six pinned tier lines unchanged from `e80ded7`), `PASS text_parity`
+  (six tiers match native vs Wasm, 6/6 text-errors), `PASS certification` 180/180.
+- Release `libspacebench_dock_ffi.so` rebuilt at `3a64b68`: 680,080 bytes unstripped,
+  560,888 bytes after `strip --strip-unneeded`, sha256
+  `5537cda507f5003ab6449654174c75d1056862bdb7974a4057f0c94c5f097acd`, exact 11 `sb_*` exports,
+  max `GLIBC_2.34`, links only `libc.so.6` and `libgcc_s.so.1`.
+- Worktree `order-3-8` removed after merge; branch `order/3.8` kept.
+- Not verified: `scripts/check.ps1` (no `pwsh`), rustc 1.94.1 / Node 24 (verified on rustc
+  1.100.0 / Node 22).
