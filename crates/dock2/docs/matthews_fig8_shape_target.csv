@@ -1,0 +1,28 @@
+# PROVENANCE: DERIVED/ESTIMATE — Dimensionless response-shape validation template anchored to
+# visual digitization of Matthews et al. (2020) Figure 8 ("Flight Attenuator Arm Telemetry vs.
+# Simulation vs. Time", Demo-1), 45th Aerospace Mechanisms Symposium, NASA JSC, p. 488-493.
+# URL: https://www.esmats.eu/amspapers/pastpapers/pdfs/2020/matthews.pdf (PUBLIC).
+# Reconciled 1:1 with TASK-5 nasa-spacex-flight-physics-spec.md Section 4.2:
+# - SpaceX redacted numerical axis labels while retaining a uniform 6.0-division time grid (g_t in [0, 6]).
+# - 3 Units x (Left, Right) arms exhibit opposing polarity: Left deflects negative (-1.0 peak), Right positive (+1.0 peak).
+# - First peak at g_t ~ 0.35-0.45; first opposite-sign overshoot at g_t ~ 0.80-0.90 of 30-45% amplitude (zeta ~ 0.25-0.35).
+# - Secondary oscillations settle by g_t ~ 2.5-3.0 (flat equilibrium across g_t in [3.0, 6.0]), with 1-3 limit-switch pulses.
+# Columns give normalized RIGHT-arm deflection theta_norm = theta_R / |theta_peak| (negate for LEFT arms).
+grid_t_div,theta_norm_right_nom,theta_norm_right_lo,theta_norm_right_hi,limit_sw_expected,phase_label
+0.00,0.000,0.000,0.020,0,first_contact
+0.15,0.520,0.400,0.650,1,initial_compression_ramp
+0.30,0.920,0.820,0.990,1,approaching_first_peak
+0.40,1.000,0.940,1.000,1,first_peak_deflection
+0.55,0.620,0.480,0.760,0,rebound_zero_crossing_approach
+0.70,-0.080,-0.220,0.050,0,first_zero_crossing
+0.85,-0.375,-0.450,-0.300,1,first_opposite_overshoot_30_to_45pct
+1.05,-0.160,-0.280,-0.040,0,second_zero_crossing_approach
+1.25,0.140,0.060,0.220,0,second_positive_half_cycle
+1.50,0.050,-0.040,0.130,0,eddy_damper_decay
+1.80,-0.050,-0.110,0.020,0,eddy_damper_decay
+2.20,0.025,-0.030,0.070,0,late_oscillation_tail
+2.60,-0.010,-0.040,0.025,0,approaching_equilibrium
+3.00,0.000,-0.030,0.030,0,settled_equilibrium_halfway
+4.00,0.000,-0.020,0.020,0,quiescent_soft_capture
+5.00,0.000,-0.020,0.020,0,quiescent_soft_capture
+6.00,0.000,-0.020,0.020,0,ready_for_retraction

@@ -2,11 +2,14 @@
 members = [
     "crates/core",
     "crates/dock",
+    "crates/dock2",
+    "crates/env",
     "crates/export",
     "crates/ffi",
     "crates/labels",
     "crates/text",
     "crates/wasm",
+    "crates/wasm2",
 ]
 resolver = "3"
 

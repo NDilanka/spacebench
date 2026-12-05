@@ -24,6 +24,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "spacebench-dock2"
+version = "0.0.0"
+dependencies = [
+ "libm",
+ "spacebench-core",
+ "spacebench-env",
+]
+
+[[package]]
+name = "spacebench-env"
+version = "0.0.0"
+dependencies = [
+ "libm",
+ "spacebench-core",
+]
+
+[[package]]
 name = "spacebench-export"
 version = "0.0.0"
 dependencies = [
@@ -67,4 +84,13 @@ dependencies = [
  "spacebench-core",
  "spacebench-dock",
  "spacebench-text",
+]
+
+[[package]]
+name = "spacebench-wasm2"
+version = "0.0.0"
+dependencies = [
+ "spacebench-core",
+ "spacebench-dock2",
+ "spacebench-env",
 ]

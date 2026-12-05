@@ -1,0 +1,77 @@
+// Verifies 100% bit-exact Native <-> wasm32-unknown-unknown per-tick FNV-1a
+// whole-state hash parity for SpaceBench v2 (`crates/env` and `crates/dock2`).
+//
+// Usage:
+//   node scripts/wasm2_parity.mjs <wasm_path> <native_bin_path>
+
+import { execFileSync } from 'node:child_process';
+import { readFile } from 'node:fs/promises';
+
+function hex64(val) {
+  return BigInt.asUintN(64, BigInt(val)).toString(16).padStart(16, '0');
+}
+
+async function main() {
+  const [wasmPath, nativeBin] = process.argv.slice(2);
+  if (!wasmPath || !nativeBin) {
+    console.error('usage: node scripts/wasm2_parity.mjs <wasm_path> <native_bin_path>');
+    process.exit(2);
+  }
+
+  const wasmBytes = await readFile(wasmPath);
+  const { instance } = await WebAssembly.instantiate(wasmBytes, {});
+  const exp = instance.exports;
+
+  let failures = 0;
+
+  // 1. ABI probe
+  const nativeProbe = execFileSync(nativeBin, ['--probe'], { encoding: 'utf8' }).trim();
+  const wasmProbe = hex64(exp.spacebench_v2_abi_probe());
+  const probeOk = nativeProbe === '20261205cafebabe' && wasmProbe === '20261205cafebabe';
+  console.log(`ABI_PROBE   native=${nativeProbe} wasm=${wasmProbe} -> ${probeOk ? 'MATCH' : 'FAIL'}`);
+  if (!probeOk) failures++;
+
+  // 2. crates/env per-tick FNV-1a whole-state parity across seeds & tick horizons
+  const envCases = [
+    [1n, 0],
+    [1n, 1],
+    [1n, 200],
+    [1n, 2000],
+    [42n, 2000],
+    [3735928559n, 2000],
+    [999n, 2000],
+  ];
+  for (const [seed, ticks] of envCases) {
+    const nh = execFileSync(nativeBin, ['--env', String(seed), String(ticks)], { encoding: 'utf8' }).trim();
+    const wh = hex64(exp.spacebench_v2_env_run(seed, ticks));
+    const ok = nh === wh && /^[0-9a-f]{16}$/.test(nh);
+    console.log(`ENV_PARITY  seed=${seed} ticks=${ticks} native=${nh} wasm=${wh} -> ${ok ? 'MATCH' : 'FAIL'}`);
+    if (!ok) failures++;
+  }
+
+  // 3. crates/dock2 full closed-loop As-Flown ISS per-tick FNV-1a whole-state parity
+  const dock2Cases = [
+    [1n, 0n],
+    [1n, 500n],
+    [1n, 4000n],
+    [2n, 4000n],
+    [7n, 4000n],
+    [1n, 48000n],
+  ];
+  for (const [seed, ticks] of dock2Cases) {
+    const nh = execFileSync(nativeBin, ['--dock2', String(seed), String(ticks)], { encoding: 'utf8' }).trim();
+    const wh = hex64(exp.spacebench_v2_dock2_run(seed, ticks));
+    const ok = nh === wh && /^[0-9a-f]{16}$/.test(nh);
+    console.log(`DOCK2_PARITY seed=${seed} ticks=${ticks} native=${nh} wasm=${wh} -> ${ok ? 'MATCH' : 'FAIL'}`);
+    if (!ok) failures++;
+  }
+
+  const total = 1 + envCases.length + dock2Cases.length;
+  console.log(`\nWASM2_PARITY_SUMMARY: ${failures === 0 ? `ALL ${total}/${total} BIT-EXACT MATCHES` : `${failures} FAILURES`}`);
+  process.exit(failures === 0 ? 0 : 1);
+}
+
+main().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});

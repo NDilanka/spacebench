@@ -1,0 +1,35 @@
+//! WebAssembly exports and shared native parity entry points for SpaceBench v2
+//! (`crates/env` and `crates/dock2`).
+//!
+//! Strictly isolated from frozen v1 `crates/wasm`. Imports nothing so Node
+//! instantiates the `.wasm` module with an empty import object.
+
+use spacebench_core::DT;
+use spacebench_dock2::scripted_dock2_run;
+use spacebench_env::scripted_env_run;
+
+/// Fixed 64-bit ABI probe value confirming u64 return marshaling on native & Wasm.
+pub const ABI_PROBE_V2: u64 = 0x2026_1205_cafe_babe;
+
+/// Returns [`ABI_PROBE_V2`] across the C/Wasm ABI boundary.
+#[unsafe(no_mangle)]
+pub extern "C" fn spacebench_v2_abi_probe() -> u64 {
+    ABI_PROBE_V2
+}
+
+/// Runs `crates/env` full coupled 6-DOF orbital + Encke + J2/J3/J4 + drag +
+/// conical SRP/eclipse + gravity-gradient propagation for `ticks` at `DT = 0.005 s`
+/// and returns the per-tick chained FNV-1a whole-state hash.
+#[unsafe(no_mangle)]
+pub extern "C" fn spacebench_v2_env_run(seed: u64, ticks: u32) -> u64 {
+    scripted_env_run(seed, ticks, DT)
+}
+
+/// Runs `crates/dock2` full closed-loop As-Flown Nominal ISS approach (16-Draco
+/// layout/dispatcher, valve lag/MIB, propellant depletion, plume tracking, full
+/// `crates/env` perturbations) for up to `ticks` and returns the per-tick chained
+/// FNV-1a whole-state hash.
+#[unsafe(no_mangle)]
+pub extern "C" fn spacebench_v2_dock2_run(seed: u64, ticks: u64) -> u64 {
+    scripted_dock2_run(seed, ticks)
+}
