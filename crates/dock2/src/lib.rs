@@ -1,6 +1,7 @@
 //! SpaceBench v2 (`CONTRACT_VERSION = 2`, `REPLAY_VERSION = 2`) Flight-Fidelity
 //! Spacecraft Propulsion, Actuation, Plume Impingement, Relative Navigation
-//! Sensors (Phase 3), Compliant Soft-Capture Hexapod (Phase 4), and As-Flown
+//! Sensors (Phase 3), Compliant Soft-Capture Hexapod (Phase 4), 12-State ES-EKF
+//! Closed-Loop GNC & End-to-End Soft-Capture Handoff (Phase 5), and As-Flown
 //! Nominal ISS Scenario Crate (`#![no_std]`, `#![forbid(unsafe_code)]`).
 //!
 //! Strictly isolated from frozen v1 Halo crates (`crates/core`, `crates/dock`,
@@ -9,8 +10,10 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
+pub mod closed_loop;
 pub mod depletion;
 pub mod draco;
+pub mod esekf;
 pub mod plume;
 pub mod scenario2;
 pub mod sensors;
@@ -23,10 +26,18 @@ pub const CONTRACT_VERSION: u32 = 2;
 /// SpaceBench v2 replay & canonical state hash version (strictly distinct from frozen v1 = 1).
 pub const REPLAY_VERSION: u32 = 2;
 
+pub use closed_loop::{
+    ClosedLoopConfig, ClosedLoopMissionPhase, ClosedLoopOutcome, compute_closed_loop_gnc_wrench,
+    run_closed_loop_mission, scripted_closed_loop_run,
+};
 pub use depletion::MassPropertyState;
 pub use draco::{
     DispatchResult, NUM_DRACO, Wrench6, dispatch_wrench_6dof, dragon2_draco_layout,
     effectiveness_matrix, wrench_from_throttles,
+};
+pub use esekf::{
+    ESEKF_DIM, EsEkf12, EsEkfConfig, GncNavEstimate, Mat12, TargetOrbitalContext, hash_esekf_state,
+    quat_log,
 };
 pub use plume::{
     ESTIMATE_ISS_TARGET_PATCHES, ESTIMATE_PLUME_COSINE_EXPONENT, ESTIMATE_PLUME_PRESSURE_COEFF,

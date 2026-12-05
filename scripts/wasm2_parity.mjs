@@ -1,6 +1,6 @@
 // Verifies 100% bit-exact Native <-> wasm32-unknown-unknown per-tick FNV-1a
 // whole-state hash parity for SpaceBench v2 (`crates/env`, `crates/dock2`
-// Phases 1-4: propulsion/plume, Phase 3 RelNav sensors, Phase 4 soft-capture).
+// Phases 1-5: propulsion/plume, RelNav sensors, soft-capture, ES-EKF closed-loop GNC).
 //
 // Usage:
 //   node scripts/wasm2_parity.mjs <wasm_path> <native_bin_path>
@@ -97,7 +97,25 @@ async function main() {
     if (!ok) failures++;
   }
 
-  const total = 1 + envCases.length + dock2Cases.length + sensorCases.length + scCases.length;
+  // 6. Phase 5 end-to-end closed-loop ES-EKF GNC -> Free Drift -> Soft-Capture -> Hard-Mate
+  //    (seed 101 = mid-approach failed-off Draco jet; seed 202 = 12 s LIDAR blackout;
+  //     seed 303 = simultaneous close-range blackout triggering Safe Abort Retreat)
+  const clCases = [
+    [1n, 500n],
+    [1n, 40000n],
+    [101n, 40000n],
+    [202n, 40000n],
+    [303n, 60000n],
+  ];
+  for (const [seed, ticks] of clCases) {
+    const nh = execFileSync(nativeBin, ['--closed-loop', String(seed), String(ticks)], { encoding: 'utf8' }).trim();
+    const wh = hex64(exp.spacebench_v2_closed_loop_run(seed, ticks));
+    const ok = nh === wh && /^[0-9a-f]{16}$/.test(nh);
+    console.log(`CLOSEDLOOP_PARITY seed=${seed} ticks=${ticks} native=${nh} wasm=${wh} -> ${ok ? 'MATCH' : 'FAIL'}`);
+    if (!ok) failures++;
+  }
+
+  const total = 1 + envCases.length + dock2Cases.length + sensorCases.length + scCases.length + clCases.length;
   console.log(`\nWASM2_PARITY_SUMMARY: ${failures === 0 ? `ALL ${total}/${total} BIT-EXACT MATCHES` : `${failures} FAILURES`}`);
   process.exit(failures === 0 ? 0 : 1);
 }
