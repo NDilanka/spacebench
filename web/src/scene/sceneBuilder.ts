@@ -18,23 +18,77 @@ export function quatPhysToThree(q: Quat, target = new THREE.Quaternion()): THREE
   return target.set(q[1], q[3], -q[2], q[0]).normalize();
 }
 
-function makePlumeTexture(): THREE.CanvasTexture {
+/**
+ * Empirical vacuum Draco RCS plume core texture (NASA iss073e0814070 telemetry):
+ * Bright incandescent warm ivory-white throat flash (#FFF8F0 -> #EADCCA) decaying rapidly ~1/r^2.
+ */
+function makeDracoCoreTexture(): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = 64;
   canvas.height = 128;
   const ctx = canvas.getContext('2d');
   if (ctx) {
-    // Vertical gradient: y=0 is nozzle throat (bright white-gold core), y=128 is plume tail (transparent)
-    const grad = ctx.createLinearGradient(0, 0, 0, 128);
-    grad.addColorStop(0.0, 'rgba(255, 255, 255, 1.0)');
-    grad.addColorStop(0.2, 'rgba(255, 232, 185, 0.90)');
-    grad.addColorStop(0.52, 'rgba(255, 130, 56, 0.46)');
-    grad.addColorStop(0.84, 'rgba(142, 107, 255, 0.14)');
-    grad.addColorStop(1.0, 'rgba(142, 107, 255, 0.0)');
+    // CylinderGeometry UV v=0 is bottom (nozzle exit at y=0), v=1 is top (exhaust tip at y=height).
+    // With CanvasTexture flipY=true, v=0 maps to canvas bottom (y=128) and v=1 maps to top (y=0).
+    const grad = ctx.createLinearGradient(0, 128, 0, 0);
+    grad.addColorStop(0.0, 'rgba(255, 254, 250, 1.0)');
+    grad.addColorStop(0.18, 'rgba(255, 246, 235, 0.90)');
+    grad.addColorStop(0.45, 'rgba(234, 220, 202, 0.42)');
+    grad.addColorStop(0.76, 'rgba(190, 204, 222, 0.12)');
+    grad.addColorStop(1.0, 'rgba(160, 175, 200, 0.0)');
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, 64, 128);
   }
   const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/**
+ * Wide (~26 deg half-angle) translucent vacuum expansion vapor mist
+ * (#EADCCA near throat -> cool slate #71737E / #B8D0F0 outer mist, zero hard edges).
+ */
+function makeDracoHaloTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 64;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    const grad = ctx.createLinearGradient(0, 128, 0, 0);
+    grad.addColorStop(0.0, 'rgba(244, 234, 222, 0.85)');
+    grad.addColorStop(0.26, 'rgba(202, 218, 242, 0.48)');
+    grad.addColorStop(0.62, 'rgba(130, 146, 172, 0.18)');
+    grad.addColorStop(0.9, 'rgba(113, 120, 138, 0.04)');
+    grad.addColorStop(1.0, 'rgba(113, 115, 126, 0.0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 64, 128);
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/**
+ * Radial incandescent nozzle-throat flash sprite (NASA iss073e0814070 cavity ignition glow).
+ */
+function makeDracoFlashTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    const grad = ctx.createRadialGradient(64, 64, 2, 64, 64, 62);
+    grad.addColorStop(0.0, 'rgba(255, 254, 250, 1.0)');
+    grad.addColorStop(0.22, 'rgba(255, 244, 228, 0.82)');
+    grad.addColorStop(0.55, 'rgba(210, 220, 238, 0.24)');
+    grad.addColorStop(1.0, 'rgba(160, 180, 210, 0.0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 128, 128);
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
   tex.needsUpdate = true;
   return tex;
 }
@@ -70,8 +124,10 @@ export interface PlumeRig {
   group: THREE.Group;
   inner: THREE.Mesh;
   outer: THREE.Mesh;
+  flash: THREE.Sprite;
   innerMat: THREE.MeshBasicMaterial;
   outerMat: THREE.MeshBasicMaterial;
+  flashMat: THREE.SpriteMaterial;
 }
 
 export interface HoldGateRig {
@@ -87,7 +143,7 @@ export interface SpaceSceneRig {
   chaserGroup: THREE.Group;
   plumes: PlumeRig[];
   corridorMesh: THREE.Mesh;
-  corridorMat: THREE.MeshBasicMaterial;
+  corridorMat: THREE.ShaderMaterial;
   corridorWire: THREE.LineSegments;
   corridorWireMat: THREE.LineBasicMaterial;
   holdGates: HoldGateRig[];
@@ -216,7 +272,7 @@ export function buildSpaceScene(scene: THREE.Scene, brief: WasmBrief, flight: Si
   const keepOutGroup = new THREE.Group();
   const koRadius = brief.geometry.keep_out_sphere_radius_m;
   const koMat = track(
-    new THREE.LineBasicMaterial({ color: 0x8e6bff, transparent: true, opacity: 0.16 }),
+    new THREE.LineBasicMaterial({ color: 0x8e6bff, transparent: true, opacity: 0.11 }),
   );
   const makeCirclePts = (r: number, segs: number, plane: 'xy' | 'xz' | 'yz') => {
     const pts: THREE.Vector3[] = [];
@@ -242,13 +298,41 @@ export function buildSpaceScene(scene: THREE.Scene, brief: WasmBrief, flight: Si
   const rFar = rNear + coneLen * Math.tan(brief.geometry.corridor_half_angle_rad);
   const corridorGeo = track(new THREE.CylinderGeometry(rFar, rNear, coneLen, 36, 1, true));
   corridorGeo.rotateZ(Math.PI / 2);
+  // Grazing-edge-only Fresnel corridor sheath: 0.0 alpha looking through the interior so deep space
+  // stays 100% pure #000000 pitch-black, while silhouette edges remain legible from side/orbit views.
   const corridorMat = track(
-    new THREE.MeshBasicMaterial({
-      color: 0x8e6bff,
+    new THREE.ShaderMaterial({
       transparent: true,
-      opacity: 0.055,
-      side: THREE.DoubleSide,
       depthWrite: false,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      uniforms: {
+        uColor: { value: new THREE.Color(0x8e6bff) },
+        uOpacity: { value: 0.14 },
+      },
+      vertexShader: /* glsl */ `
+        varying vec3 vNormalWorld;
+        varying vec3 vViewDir;
+        void main() {
+          vec4 worldPos = modelMatrix * vec4(position, 1.0);
+          vNormalWorld = normalize(mat3(modelMatrix) * normal);
+          vViewDir = normalize(cameraPosition - worldPos.xyz);
+          gl_Position = projectionMatrix * viewMatrix * worldPos;
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        uniform vec3 uColor;
+        uniform float uOpacity;
+        varying vec3 vNormalWorld;
+        varying vec3 vViewDir;
+        void main() {
+          float ndotv = abs(dot(normalize(vNormalWorld), normalize(vViewDir)));
+          float rim = pow(clamp(1.0 - ndotv, 1e-4, 1.0), 4.2);
+          float alpha = rim * uOpacity;
+          if (alpha < 0.003) discard;
+          gl_FragColor = vec4(uColor * alpha, alpha);
+        }
+      `,
     }),
   );
   const corridorMesh = new THREE.Mesh(corridorGeo, corridorMat);
@@ -280,7 +364,7 @@ export function buildSpaceScene(scene: THREE.Scene, brief: WasmBrief, flight: Si
   }
   const corridorWireGeo = track(new THREE.BufferGeometry().setFromPoints(corridorWirePts));
   const corridorWireMat = track(
-    new THREE.LineBasicMaterial({ color: 0x8e6bff, transparent: true, opacity: 0.28 }),
+    new THREE.LineBasicMaterial({ color: 0x8e6bff, transparent: true, opacity: 0.19 }),
   );
   const corridorWire = new THREE.LineSegments(corridorWireGeo, corridorWireMat);
   targetGroup.add(corridorWire);
@@ -408,17 +492,18 @@ export function buildSpaceScene(scene: THREE.Scene, brief: WasmBrief, flight: Si
   fallbackTrunk.position.set(-2.72, 0, 0);
   fallbackChaserGroup.add(fallbackTrunk);
 
-  // ---------- 16 LIVE FIRING DRACO RCS THRUSTER PLUMES ----------
-  const plumeTex = track(makePlumeTexture());
+  // ---------- 16 EMPIRICAL VACUUM DRACO RCS THRUSTER PLUMES (iss073e0814070) ----------
+  const coreTex = track(makeDracoCoreTexture());
+  const haloTex = track(makeDracoHaloTexture());
+  const flashTex = track(makeDracoFlashTexture());
 
-  const plumeInnerCone = track(new THREE.ConeGeometry(0.16, 2.05, 14, 1, true));
-  // Flip cone so apex is at origin (nozzle lip) and base fans outward along +Y with alpha fading to 0
-  plumeInnerCone.rotateX(Math.PI);
-  plumeInnerCone.translate(0, 1.025, 0);
+  // Open frustum with realistic 8cm nozzle throat expanding to 0.42m incandescent core over 1.35m
+  const plumeInnerCone = track(new THREE.CylinderGeometry(0.42, 0.08, 1.35, 18, 1, true));
+  plumeInnerCone.translate(0, 0.675, 0);
 
-  const plumeOuterCone = track(new THREE.ConeGeometry(0.42, 3.5, 14, 1, true));
-  plumeOuterCone.rotateX(Math.PI);
-  plumeOuterCone.translate(0, 1.75, 0);
+  // Wide (~26 deg half-angle) translucent vacuum vapor expansion mist (0.14m throat -> 1.35m at 2.6m)
+  const plumeOuterCone = track(new THREE.CylinderGeometry(1.35, 0.14, 2.6, 20, 1, true));
+  plumeOuterCone.translate(0, 1.3, 0);
 
   const upAxis = new THREE.Vector3(0, 1, 0);
   const plumes: PlumeRig[] = brief.thrusters.map((th) => {
@@ -431,35 +516,54 @@ export function buildSpaceScene(scene: THREE.Scene, brief: WasmBrief, flight: Si
     group.quaternion.setFromUnitVectors(upAxis, exhaustDir);
     group.visible = false;
 
+    // HDR warm ivory-white throat core (>1.0 triggers subtle optical bloom right at cavity lip)
     const innerMat = track(
       new THREE.MeshBasicMaterial({
-        color: 0xfff3dc,
-        map: plumeTex,
+        color: new THREE.Color(2.6, 2.42, 2.18),
+        map: coreTex,
         transparent: true,
-        opacity: 0.96,
+        opacity: 0.85,
+        blending: THREE.AdditiveBlending,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+        toneMapped: false,
+      }),
+    );
+    // Wispy translucent cool-ivory-to-slate vacuum expansion vapor cone
+    const outerMat = track(
+      new THREE.MeshBasicMaterial({
+        color: new THREE.Color(0.92, 0.96, 1.05),
+        map: haloTex,
+        transparent: true,
+        opacity: 0.42,
         blending: THREE.AdditiveBlending,
         side: THREE.DoubleSide,
         depthWrite: false,
       }),
     );
-    const outerMat = track(
-      new THREE.MeshBasicMaterial({
-        color: 0xff7a33,
-        map: plumeTex,
+    // Incandescent nozzle-lip ignition flash sprite (visible from all angles including axial braking jets)
+    const flashMat = track(
+      new THREE.SpriteMaterial({
+        color: new THREE.Color(3.1, 2.85, 2.5),
+        map: flashTex,
         transparent: true,
-        opacity: 0.74,
+        opacity: 0.9,
         blending: THREE.AdditiveBlending,
-        side: THREE.DoubleSide,
         depthWrite: false,
+        toneMapped: false,
       }),
     );
     const inner = new THREE.Mesh(plumeInnerCone, innerMat);
     const outer = new THREE.Mesh(plumeOuterCone, outerMat);
+    const flash = new THREE.Sprite(flashMat);
+    flash.position.set(0, 0.08, 0);
+    flash.scale.set(0.56, 0.56, 1);
     group.add(outer);
     group.add(inner);
+    group.add(flash);
     chaserGroup.add(group);
 
-    return { group, inner, outer, innerMat, outerMat };
+    return { group, inner, outer, flash, innerMat, outerMat, flashMat };
   });
 
   // ---------- BODY ORIENTATION AXES & VELOCITY VECTOR ----------

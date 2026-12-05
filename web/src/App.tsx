@@ -25,7 +25,7 @@ export const App: React.FC = () => {
   const [syncMode, setSyncMode] = useState<CompareSyncMode>('time');
   const [cameraPreset, setCameraPreset] = useState<CameraPreset>('chase');
   const [showCorridor, setShowCorridor] = useState(true);
-  const [showVectors, setShowVectors] = useState(true);
+  const [showVectors, setShowVectors] = useState(false);
 
   const [presets, setPresets] = useState<ComparisonPreset[]>([]);
   const [activePresetId, setActivePresetId] = useState<string | null>(null);

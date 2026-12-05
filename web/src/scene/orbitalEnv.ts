@@ -6,10 +6,10 @@ export interface OrbitalEnvironmentHandle {
 }
 
 /**
- * Generates a procedural orbital Low-Earth-Orbit IBL environment map via PMREMGenerator:
- * - Deep black space zenith with faint starlight floor so dark crevices remain readable
- * - Brilliant solar key disc aligned with the directional Sun light (specular pop on titanium & glass)
- * - Cool sapphire-cyan Earthshine hemisphere below (realistic Earth albedo bounce on underside MLI & TPS)
+ * Minimal LEO PMREM environment map calibrated for real NASA/SpaceX orbital photography:
+ * - Pure black deep-space zenith (#000000) so shadowed faces never wash out
+ * - Subtle dark-cerulean nadir Earthshine bounce (#2658A6 -> #5C8CDB)
+ * - Pinpoint high-dynamic-range AM0 solar disc so brushed aluminum, titanium, and bronze SAWs gleam
  */
 export function buildOrbitalEnvironment(
   renderer: THREE.WebGLRenderer,
@@ -42,31 +42,24 @@ export function buildOrbitalEnvironment(
       void main() {
         vec3 d = normalize(vWorldDir);
 
-        // Deep space upper hemisphere (very low ambient floor so shadowed crevices stay crisp)
-        vec3 col = vec3(0.025, 0.032, 0.055);
+        // Pure pitch-black deep space zenith
+        vec3 col = vec3(0.0);
 
-        // Earthshine lower hemisphere (-Y nadir): soft sapphire-blue ocean + cloud albedo bounce
-        float nadir = smoothstep(0.12, -0.45, d.y);
-        vec3 earthAlbedo = mix(vec3(0.18, 0.42, 0.78), vec3(0.42, 0.68, 0.96), smoothstep(-0.1, -0.85, d.y));
-        // Subtle sunlit boost on the sun-facing side of the Earth disc
-        float earthSunSide = 0.65 + 0.55 * max(0.0, dot(normalize(vec3(d.x, -0.2, d.z)), uSunDir));
-        col += earthAlbedo * nadir * 1.15 * earthSunSide;
+        // Cool cerulean Earthshine hemisphere below nadir (-Y)
+        float nadir = smoothstep(0.06, -0.45, d.y);
+        vec3 earthBounce = mix(vec3(0.14, 0.34, 0.68), vec3(0.36, 0.56, 0.86), smoothstep(-0.1, -0.85, d.y));
+        col += earthBounce * nadir * 0.95;
 
-        // Crisp Rayleigh cyan horizon band right along the equatorial limb
-        float horizonGlow = exp(-pow((d.y + 0.04) * 7.5, 2.0));
-        col += vec3(0.24, 0.56, 0.98) * horizonGlow * 0.65;
+        // Subtle Rayleigh horizon band
+        float horizonGlow = exp(-pow((d.y + 0.03) * 10.0, 2.0));
+        col += vec3(0.16, 0.46, 0.70) * horizonGlow * 0.38;
 
-        // Subtle SpaceBench violet-cool rim accent opposite the sun for metallic edge separation
-        float rim = pow(max(0.0, dot(d, normalize(vec3(-0.6, 0.25, -0.7)))), 4.0);
-        col += vec3(0.22, 0.16, 0.42) * rim * 0.45;
+        // Crisp unfiltered AM0 solar specular disc (5778 K) for metallic glints
+        float sunCos = clamp(dot(d, uSunDir), 1e-4, 1.0);
+        col += vec3(1.0, 0.99, 0.96) * pow(sunCos, 180.0) * 10.0;
+        col += vec3(1.0, 0.995, 0.98) * smoothstep(0.9975, 0.9995, sunCos) * 26.0;
 
-        // Bright solar corona + intense sun disc for realistic metallic & solar-glass specular reflections
-        float sunCos = max(0.0, dot(d, uSunDir));
-        col += vec3(1.0, 0.96, 0.88) * pow(sunCos, 16.0) * 0.9;
-        col += vec3(1.0, 0.98, 0.94) * pow(sunCos, 220.0) * 14.0;
-        col += vec3(1.0, 1.0, 0.98) * smoothstep(0.9965, 0.9992, sunCos) * 28.0;
-
-        gl_FragColor = vec4(col, 1.0);
+        gl_FragColor = vec4(clamp(col, 0.0, 28.0), 1.0);
       }
     `,
   });
@@ -74,7 +67,7 @@ export function buildOrbitalEnvironment(
   const skyMesh = new THREE.Mesh(skyGeo, skyMat);
   envScene.add(skyMesh);
 
-  const envRT = pmrem.fromScene(envScene, 0.032);
+  const envRT = pmrem.fromScene(envScene, 0.025);
   skyGeo.dispose();
   skyMat.dispose();
   pmrem.dispose();
@@ -87,38 +80,105 @@ export function buildOrbitalEnvironment(
   };
 }
 
+interface EarthTextures {
+  day: THREE.Texture;
+  clouds: THREE.Texture;
+  specular: THREE.Texture;
+  night: THREE.Texture;
+}
+
+let cachedEarthTexturesPromise: Promise<EarthTextures> | null = null;
+
+function loadTextureAsync(
+  loader: THREE.TextureLoader,
+  url: string,
+  colorSpace: THREE.ColorSpace,
+): Promise<THREE.Texture> {
+  return new Promise((resolve, reject) => {
+    loader.load(
+      url,
+      (tex) => {
+        tex.colorSpace = colorSpace;
+        tex.wrapS = THREE.RepeatWrapping;
+        tex.wrapT = THREE.ClampToEdgeWrapping;
+        tex.anisotropy = 8;
+        tex.needsUpdate = true;
+        resolve(tex);
+      },
+      undefined,
+      (err) => reject(err instanceof Error ? err : new Error(`Failed to load ${url}: ${String(err)}`)),
+    );
+  });
+}
+
+/**
+ * Loads the 4K NASA Visible Earth Blue Marble + MODIS Clouds + Specular + Night textures
+ * once per browser session so Compare viewports share GPU assets with zero re-fetching.
+ */
+export function loadNasaEarthTextures(): Promise<EarthTextures> {
+  if (!cachedEarthTexturesPromise) {
+    const loader = new THREE.TextureLoader();
+    cachedEarthTexturesPromise = Promise.all([
+      loadTextureAsync(loader, './textures/earth/earth_nasa_4k.webp', THREE.SRGBColorSpace),
+      loadTextureAsync(loader, './textures/earth/earth_clouds_4k.webp', THREE.NoColorSpace),
+      loadTextureAsync(loader, './textures/earth/earth_specular_4k.webp', THREE.NoColorSpace),
+      loadTextureAsync(loader, './textures/earth/earth_night_4k.webp', THREE.SRGBColorSpace),
+    ])
+      .then(([day, clouds, specular, night]) => ({ day, clouds, specular, night }))
+      .catch((err) => {
+        cachedEarthTexturesPromise = null;
+        throw err;
+      });
+  }
+  return cachedEarthTexturesPromise;
+}
+
 export interface EarthHorizonHandle {
   group: THREE.Group;
+  ready: Promise<void>;
   dispose: () => void;
 }
 
 /**
- * Builds a majestic, non-intrusive curved orbital Earth limb far below/behind the docking corridor.
- * Uses procedural multi-octave fBM continents, deep royal-sapphire oceans, swirling white cloud bands,
- * and a Fresnel Rayleigh cyan-blue atmospheric glow — rendered with depthWrite=false and renderOrder=-10
- * so it never interferes with corridor lines, hold gates, or spacecraft depth sorting.
+ * Real 4K NASA Visible Earth curved nadir sphere with:
+ * - Authentic NASA Blue Marble albedo, MODIS cloud deck, ocean specular glint, and night lights
+ * - Razor-thin electric-blue Fresnel Rayleigh atmospheric limb (#2A75B1 -> #5C8CDB, pow 3.8)
+ * - Radius 6000 m centered 6350 m below nadir -> 350 m clearance below corridor & 200 m keep-out sphere
  */
 export function buildOrbitalEarthHorizon(sunDirection: THREE.Vector3): EarthHorizonHandle {
   const group = new THREE.Group();
   const sunDir = sunDirection.clone().normalize();
 
-  const earthRadius = 8500;
-  const earthGeo = new THREE.SphereGeometry(earthRadius, 112, 72);
+  // 1x1 dark sapphire fallback texture while 4K WebP images stream in (zero black flash)
+  const fallbackData = new Uint8Array([14, 48, 108, 255]);
+  const fallbackDay = new THREE.DataTexture(fallbackData, 1, 1);
+  fallbackDay.colorSpace = THREE.SRGBColorSpace;
+  fallbackDay.needsUpdate = true;
+
+  const fallbackZero = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1);
+  fallbackZero.needsUpdate = true;
+
+  const earthRadius = 6000;
+  const earthGeo = new THREE.SphereGeometry(earthRadius, 128, 80);
 
   const earthMat = new THREE.ShaderMaterial({
-    depthWrite: false,
+    depthWrite: true,
     depthTest: true,
-    transparent: true,
+    transparent: false,
     uniforms: {
       uSunDir: { value: sunDir },
+      uDayMap: { value: fallbackDay as THREE.Texture },
+      uCloudMap: { value: fallbackZero as THREE.Texture },
+      uSpecMap: { value: fallbackZero as THREE.Texture },
+      uNightMap: { value: fallbackZero as THREE.Texture },
     },
     vertexShader: /* glsl */ `
+      varying vec2 vUv;
       varying vec3 vNormalWorld;
-      varying vec3 vObjPos;
       varying vec3 vViewDir;
 
       void main() {
-        vObjPos = normalize(position);
+        vUv = uv;
         vec4 worldPos = modelMatrix * vec4(position, 1.0);
         vNormalWorld = normalize(mat3(modelMatrix) * normal);
         vViewDir = normalize(cameraPosition - worldPos.xyz);
@@ -127,41 +187,38 @@ export function buildOrbitalEarthHorizon(sunDirection: THREE.Vector3): EarthHori
     `,
     fragmentShader: /* glsl */ `
       uniform vec3 uSunDir;
+      uniform sampler2D uDayMap;
+      uniform sampler2D uCloudMap;
+      uniform sampler2D uSpecMap;
+      uniform sampler2D uNightMap;
+
+      varying vec2 vUv;
       varying vec3 vNormalWorld;
-      varying vec3 vObjPos;
       varying vec3 vViewDir;
 
-      float hash(vec3 p) {
-        p = fract(p * 0.3183099 + vec3(0.1, 0.2, 0.3));
-        p *= 17.0;
-        return fract(p.x * p.y * p.z * (p.x + p.y + p.z));
+      float hash21(vec2 p) {
+        p = fract(p * vec2(123.34, 456.21));
+        p += dot(p, p + 45.32);
+        return fract(p.x * p.y);
       }
 
-      float noise(vec3 x) {
-        vec3 i = floor(x);
-        vec3 f = fract(x);
+      float vnoise(vec2 p) {
+        vec2 i = floor(p);
+        vec2 f = fract(p);
         f = f * f * (3.0 - 2.0 * f);
-        return mix(
-          mix(
-            mix(hash(i + vec3(0,0,0)), hash(i + vec3(1,0,0)), f.x),
-            mix(hash(i + vec3(0,1,0)), hash(i + vec3(1,1,0)), f.x),
-            f.y
-          ),
-          mix(
-            mix(hash(i + vec3(0,0,1)), hash(i + vec3(1,0,1)), f.x),
-            mix(hash(i + vec3(0,1,1)), hash(i + vec3(1,1,1)), f.x),
-            f.y
-          ),
-          f.z
-        );
+        float a = hash21(i);
+        float b = hash21(i + vec2(1.0, 0.0));
+        float c = hash21(i + vec2(0.0, 1.0));
+        float d = hash21(i + vec2(1.0, 1.0));
+        return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
       }
 
-      float fbm(vec3 p) {
+      float fbmDetail(vec2 p) {
         float v = 0.0;
-        float a = 0.52;
-        for (int i = 0; i < 6; i++) {
-          v += a * noise(p);
-          p = p * 2.06 + vec3(13.1, 7.7, 5.3);
+        float a = 0.5;
+        for (int i = 0; i < 4; i++) {
+          v += a * vnoise(p);
+          p = p * 2.08 + vec2(17.1, 31.7);
           a *= 0.5;
         }
         return v;
@@ -173,57 +230,58 @@ export function buildOrbitalEarthHorizon(sunDirection: THREE.Vector3): EarthHori
         vec3 L = normalize(uSunDir);
 
         float ndotl = dot(N, L);
-        float day = smoothstep(-0.22, 0.45, ndotl);
+        float day = smoothstep(-0.14, 0.28, ndotl);
         float ndotv = clamp(dot(N, V), 0.0, 1.0);
 
-        // Scaled for realistic LEO horizon arc (~16 deg visible cap -> detailed cloud bands & ocean)
-        vec3 p = vObjPos * 24.0 + vec3(2.1, 0.8, -1.3);
-        float continentMask = smoothstep(0.57, 0.65, fbm(p * 0.55));
+        // Real 4K NASA Blue Marble surface + MODIS clouds + ocean specular mask
+        vec3 dayCol = texture2D(uDayMap, vUv).rgb;
+        float rawCloud = texture2D(uCloudMap, vUv).r;
+        float oceanMask = texture2D(uSpecMap, vUv).r;
+        vec3 nightCol = texture2D(uNightMap, vUv).rgb;
 
-        vec3 warp = vec3(
-          fbm(p * 0.95 + vec3(0.0, 3.2, 1.1)),
-          fbm(p * 0.95 + vec3(4.1, 0.0, 2.7)),
-          fbm(p * 0.95 + vec3(2.3, 5.4, 0.0))
-        );
-        // Swirling jet-stream weather systems & cumulus cloud streets
-        vec3 cloudCoord = vec3(p.x * 0.85, p.y * 1.4, p.z * 1.55) + (warp - 0.5) * 3.4;
-        float cloudBase = fbm(cloudCoord);
-        float cloudWisps = fbm(cloudCoord * 2.4 + vec3(5.2, -1.7, 3.1));
-        float clouds = smoothstep(0.45, 0.72, cloudBase * 0.72 + cloudWisps * 0.34);
+        // Subtle high-frequency cloud wisp sharpening at close orbital altitude
+        float detail = fbmDetail(vUv * vec2(420.0, 210.0));
+        float cloudAlpha = clamp(smoothstep(0.08, 0.86, rawCloud + (detail - 0.5) * 0.22 * rawCloud) * 1.08, 0.0, 1.0);
 
-        // Rich royal-sapphire LEO ocean (kept deep so white Dragon, gold ISS & corridor pop cleanly)
-        vec3 deepOcean = vec3(0.008, 0.042, 0.145);
-        vec3 midOcean = vec3(0.022, 0.11, 0.28);
-        vec3 oceanCol = mix(deepOcean, midOcean, smoothstep(0.32, 0.68, warp.x));
+        // Enrich sunlit orbital ocean sapphire contrast while preserving natural landmass tones
+        vec3 oceanTint = dayCol * vec3(0.76, 0.94, 1.24);
+        vec3 enrichedSurface = mix(dayCol * 1.06, oceanTint, oceanMask * 0.65);
+        vec3 cloudCol = vec3(0.96, 0.98, 1.0) * (0.90 + 0.14 * detail);
+        vec3 surface = mix(enrichedSurface, cloudCol, cloudAlpha * 0.94);
 
-        vec3 landCol = mix(vec3(0.08, 0.11, 0.08), vec3(0.18, 0.14, 0.09), smoothstep(0.5, 0.82, warp.y));
-        vec3 surface = mix(oceanCol, landCol, continentMask * 0.75);
+        // Sun specular glint over cloud-free ocean water (safe positive pow base prevents HalfFloat NaN)
+        vec3 H = normalize(L + V);
+        float ndoth = clamp(dot(N, H), 1e-4, 1.0);
+        float oceanSpec = pow(ndoth, 64.0) * oceanMask * (1.0 - cloudAlpha) * 0.58;
 
-        // Crisp swirling cloud decks with subtle atmospheric depth
-        vec3 cloudCol = vec3(0.76, 0.83, 0.92);
-        vec3 litSurface = mix(surface, cloudCol, clouds * 0.82) * (0.06 + 0.84 * day);
+        // Lit day hemisphere + faint night city lights beyond the terminator
+        vec3 litEarth = surface * (0.012 + 1.04 * day) + vec3(0.84, 0.92, 1.0) * oceanSpec * day;
+        litEarth += nightCol * (1.0 - day) * (1.0 - cloudAlpha * 0.65) * 0.45;
 
-        // Tight Rayleigh cyan-blue limb scattering right along the curved horizon edge
-        float fresnel = pow(1.0 - ndotv, 4.2);
-        vec3 atmoBlue = vec3(0.16, 0.48, 0.96);
-        vec3 atmoCyan = vec3(0.52, 0.82, 1.0);
-        vec3 limbGlow = mix(atmoBlue, atmoCyan, pow(1.0 - ndotv, 7.0));
+        // Razor-thin electric-blue Fresnel Rayleigh atmospheric limb (#2A75B1 -> #5C8CDB, pow 4.2)
+        float oneMinusV = clamp(1.0 - ndotv, 1e-4, 1.0);
+        float fresnel = pow(oneMinusV, 4.2);
+        vec3 atmoDeep = vec3(0.145, 0.439, 0.745);   // deep Rayleigh cobalt
+        vec3 atmoBright = vec3(0.380, 0.625, 0.955); // electric-blue horizon limb
+        vec3 limbCol = mix(atmoDeep, atmoBright, pow(oneMinusV, 6.5));
 
-        vec3 finalCol = mix(litSurface, limbGlow * (0.30 + 0.75 * day), clamp(fresnel * 1.15, 0.0, 0.92));
-        gl_FragColor = vec4(finalCol, 1.0);
+        vec3 finalCol = mix(litEarth, limbCol * (0.14 + 1.18 * day), clamp(fresnel * 1.18, 0.0, 0.96));
+        gl_FragColor = vec4(clamp(finalCol, 0.0, 4.0), 1.0);
       }
     `,
   });
 
   const earthMesh = new THREE.Mesh(earthGeo, earthMat);
+  // Orient a scenic sunlit ocean + swirling cloud band + coastal continent directly beneath the approach axis
+  earthMesh.rotation.set(0.38, -2.05, 0.14);
   earthMesh.renderOrder = -12;
   earthMesh.castShadow = false;
   earthMesh.receiveShadow = false;
   earthMesh.frustumCulled = false;
   group.add(earthMesh);
 
-  // Subtle translucent outer atmospheric halo shell for a luminous Rayleigh limb edge
-  const haloGeo = new THREE.SphereGeometry(earthRadius * 1.011, 96, 48);
+  // Razor-thin outer Rayleigh atmospheric glow shell right along the curved limb
+  const haloGeo = new THREE.SphereGeometry(earthRadius * 1.0068, 128, 64);
   const haloMat = new THREE.ShaderMaterial({
     side: THREE.BackSide,
     transparent: true,
@@ -247,11 +305,11 @@ export function buildOrbitalEarthHorizon(sunDirection: THREE.Vector3): EarthHori
       varying vec3 vNormalWorld;
       varying vec3 vViewDir;
       void main() {
-        // BackSide normal points outward, so grazing angle is near dot(N, -V) -> 0
-        float rim = pow(clamp(1.0 - abs(dot(normalize(vNormalWorld), normalize(vViewDir))), 0.0, 1.0), 4.2);
-        float sunTerm = smoothstep(-0.35, 0.45, dot(normalize(vNormalWorld), normalize(uSunDir)));
-        vec3 col = vec3(0.28, 0.66, 1.0) * rim * (0.28 + 0.72 * sunTerm);
-        gl_FragColor = vec4(col, rim * 0.78);
+        float grazing = clamp(1.0 - abs(dot(normalize(vNormalWorld), normalize(vViewDir))), 1e-4, 1.0);
+        float rim = pow(grazing, 7.5);
+        float day = smoothstep(-0.25, 0.35, dot(normalize(vNormalWorld), normalize(uSunDir)));
+        vec3 col = mix(vec3(0.145, 0.459, 0.785), vec3(0.420, 0.690, 1.0), pow(grazing, 2.2));
+        gl_FragColor = vec4(clamp(col * rim * (0.10 + 1.15 * day), 0.0, 2.2), clamp(rim * 0.85, 0.0, 1.0));
       }
     `,
   });
@@ -263,13 +321,32 @@ export function buildOrbitalEarthHorizon(sunDirection: THREE.Vector3): EarthHori
   haloMesh.frustumCulled = false;
   group.add(haloMesh);
 
+  let disposed = false;
+  const ready = loadNasaEarthTextures()
+    .then((tex) => {
+      if (disposed) return;
+      earthMat.uniforms.uDayMap.value = tex.day;
+      earthMat.uniforms.uCloudMap.value = tex.clouds;
+      earthMat.uniforms.uSpecMap.value = tex.specular;
+      earthMat.uniforms.uNightMap.value = tex.night;
+      earthMat.needsUpdate = true;
+    })
+    .catch((err) => {
+      console.warn('NASA 4K Earth texture load fallback:', err);
+    });
+
   return {
     group,
+    ready,
     dispose: () => {
+      disposed = true;
       earthGeo.dispose();
       earthMat.dispose();
       haloGeo.dispose();
       haloMat.dispose();
+      fallbackDay.dispose();
+      fallbackZero.dispose();
+      // Do NOT dispose shared cached 4K NASA Earth textures
     },
   };
 }

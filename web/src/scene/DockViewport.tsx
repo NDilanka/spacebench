@@ -1,10 +1,14 @@
 import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import type { CameraPreset, InterpolatedSample, SimulatedFlight } from '../types/replay';
 import { cloneSpacecraftAssets, loadSpacecraftAssets } from './modelLoader';
 import { buildOrbitalEarthHorizon, buildOrbitalEnvironment } from './orbitalEnv';
-import { buildSpaceScene, buildStarfield, physToThree, quatPhysToThree, type SpaceSceneRig } from './sceneBuilder';
+import { buildSpaceScene, physToThree, quatPhysToThree, type SpaceSceneRig } from './sceneBuilder';
 
 export interface OrbitSyncState {
   offset: [number, number, number];
@@ -68,6 +72,7 @@ export const DockViewport: React.FC<DockViewportProps> = ({
   const applyingSyncRef = useRef(false);
   const onOrbitChangeRef = useRef(onOrbitChange);
   const [glbLoaded, setGlbLoaded] = useState(false);
+  const [earthLoaded, setEarthLoaded] = useState(false);
 
   sampleRef.current = sample;
   presetRef.current = cameraPreset;
@@ -88,18 +93,19 @@ export const DockViewport: React.FC<DockViewportProps> = ({
     }
   }, [orbitSync, viewportId]);
 
-  // Initialize Three.js renderer, PMREM orbital IBL, shadows, Earth horizon, starfield, controls, and render loop once
+  // Initialize Three.js renderer, AgX optics, UnrealBloomPass, LEO lighting, 4K NASA Earth, and render loop
   useEffect(() => {
     const container = containerRef.current;
     if (!container) return;
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x05060a);
+    // Authentic sunlit LEO photography: pure pitch-black starless space void (#000000)
+    scene.background = new THREE.Color(0x000000);
     sceneRef.current = scene;
 
     const width = Math.max(1, container.clientWidth);
     const height = Math.max(1, container.clientHeight);
-    const camera = new THREE.PerspectiveCamera(46, width / height, 0.15, 28000);
+    const camera = new THREE.PerspectiveCamera(44, width / height, 0.15, 26000);
     camera.position.set(-280, 14, 24);
     cameraRef.current = camera;
 
@@ -108,54 +114,78 @@ export const DockViewport: React.FC<DockViewportProps> = ({
       powerPreference: 'high-performance',
       preserveDrawingBuffer: true,
     });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    renderer.setPixelRatio(dpr);
     renderer.setSize(width, height);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
-    renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.08;
+    renderer.toneMapping = THREE.AgXToneMapping ?? THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.02;
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     container.appendChild(renderer.domElement);
     rendererRef.current = renderer;
 
-    // Orbital lighting: intense directional sunlight + PMREM LEO IBL + cool Earthshine fill
-    const sunDir = new THREE.Vector3(145, 195, 130).normalize();
+    // HDR 16-bit EffectComposer + subtle NASA camera halation (UnrealBloomPass) + AgX OutputPass
+    const composer = new EffectComposer(renderer);
+    composer.setPixelRatio(dpr);
+    composer.setSize(width, height);
+
+    const renderPass = new RenderPass(scene, camera);
+    const bloomPass = new UnrealBloomPass(
+      new THREE.Vector2(width * dpr, height * dpr),
+      0.25, // subtle real NASA lens halation strength
+      0.48, // soft photographic bloom radius
+      1.06, // high threshold: only >1.0 HDR sun glints, nav LEDs, floodlights, and Draco cores bloom
+    );
+    // Guard against any non-finite HalfFloat pixel poisoning the 5-level Gaussian bloom pyramid
+    bloomPass.materialHighPassFilter.fragmentShader = bloomPass.materialHighPassFilter.fragmentShader.replace(
+      'vec4 texel = texture2D( tDiffuse, vUv );',
+      `vec4 texel = texture2D( tDiffuse, vUv );
+      if (any(isnan(texel.rgb)) || any(isinf(texel.rgb))) { texel = vec4(0.0); }
+      texel.rgb = clamp(texel.rgb, 0.0, 24.0);`,
+    );
+    bloomPass.materialHighPassFilter.needsUpdate = true;
+
+    const outputPass = new OutputPass();
+
+    composer.addPass(renderPass);
+    composer.addPass(bloomPass);
+    composer.addPass(outputPass);
+
+    // Real LEO Lighting Rig (blender-assets-report-v2.md Section 4):
+    // Unfiltered AM0 Key Sun (5778 K) angled overhead-port-forward to rake IDA-2/Dragon & gleam off bronze SAWs
+    const sunDir = new THREE.Vector3(-42, 155, 148).normalize();
     const orbitalEnv = buildOrbitalEnvironment(renderer, sunDir);
     scene.environment = orbitalEnv.texture;
 
-    const sun = new THREE.DirectionalLight(0xfff9f0, 3.1);
+    const sun = new THREE.DirectionalLight(0xfffdf8, 4.45);
     sun.position.copy(sunDir).multiplyScalar(140);
     sun.castShadow = true;
     sun.shadow.mapSize.set(2048, 2048);
-    sun.shadow.bias = -0.00035;
-    sun.shadow.normalBias = 0.032;
+    sun.shadow.bias = -0.0004;
+    sun.shadow.normalBias = 0.022;
     sun.shadow.camera.near = 20;
     sun.shadow.camera.far = 320;
-    sun.shadow.camera.left = -22;
-    sun.shadow.camera.right = 22;
-    sun.shadow.camera.top = 22;
-    sun.shadow.camera.bottom = -22;
+    sun.shadow.camera.left = -18;
+    sun.shadow.camera.right = 18;
+    sun.shadow.camera.top = 18;
+    sun.shadow.camera.bottom = -18;
     scene.add(sun);
     scene.add(sun.target);
 
-    // Subtle cool sapphire Earthshine albedo fill from nadir (-Y)
-    const earthFill = new THREE.DirectionalLight(0x558ce0, 0.72);
-    earthFill.position.set(-40, -180, -35);
-    scene.add(earthFill);
+    // Nadir cerulean Earthshine bounce only — pure black sky zenith so orbital shadows stay crisp & deep
+    const earthshineHemi = new THREE.HemisphereLight(0x000000, 0x5c8cdb, 0.36);
+    scene.add(earthshineHemi);
 
-    // Very faint cool-violet rim for crisp dark-side silhouette readability
-    const rimLight = new THREE.DirectionalLight(0x8e6bff, 0.28);
-    rimLight.position.set(-140, 55, -130);
-    scene.add(rimLight);
-
-    scene.add(new THREE.HemisphereLight(0x1a2238, 0x264b84, 0.24));
-
-    const stars = buildStarfield();
-    scene.add(stars);
-
+    // Real 4K NASA Visible Earth curved nadir horizon backdrop
     const earthHorizon = buildOrbitalEarthHorizon(sunDir);
-    earthHorizon.group.position.set(0, -8850, 0);
+    earthHorizon.group.position.set(0, -6350, 0);
     scene.add(earthHorizon.group);
+
+    let earthCancelled = false;
+    earthHorizon.ready.then(() => {
+      if (!earthCancelled) setEarthLoaded(true);
+    });
 
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
@@ -181,6 +211,7 @@ export const DockViewport: React.FC<DockViewportProps> = ({
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
       renderer.setSize(w, h);
+      composer.setSize(w, h);
     });
     resizeObs.observe(container);
 
@@ -194,7 +225,7 @@ export const DockViewport: React.FC<DockViewportProps> = ({
     const tmpLook = new THREE.Vector3();
     const tmpVel = new THREE.Vector3();
     const tmpShadowCenter = new THREE.Vector3();
-    let lastShadowHalfExtent = 22;
+    let lastShadowHalfExtent = 18;
 
     let animId = 0;
     const renderFrame = (nowMs: number) => {
@@ -213,17 +244,15 @@ export const DockViewport: React.FC<DockViewportProps> = ({
         rig.chaserGroup.position.copy(tmpChaserPos);
         rig.chaserGroup.quaternion.copy(tmpChaserQuat);
 
-        // Keep curved orbital Earth limb gracefully anchored below the approach plane
-        // (radius 8500 m, offset 8850 m -> 350 m clearance below corridor & keep-out sphere)
+        // Keep curved 4K NASA Earth nadir below approach plane (R=6000m, offset 6350m -> 350m corridor clearance)
         tmpUp.set(0, 1, 0).applyQuaternion(tmpTargetQuat);
-        earthHorizon.group.position.copy(tmpTargetPos).addScaledVector(tmpUp, -8850);
-        stars.position.copy(tmpTargetPos);
+        earthHorizon.group.position.copy(tmpTargetPos).addScaledVector(tmpUp, -6350);
 
-        // Track directional sun shadow frustum tightly on the active spacecraft / docking pair
+        // Track tight AM0 sun shadow frustum around Dragon + IDA-2 / Harmony docking zone
         const range = Math.max(0.5, cur.frame.ring.range_m);
         if (range < 45) {
           tmpShadowCenter.lerpVectors(tmpChaserPos, tmpTargetPos, 0.5);
-          const half = Math.min(34, Math.max(16, range * 0.55 + 14));
+          const half = Math.min(28, Math.max(14, range * 0.52 + 12));
           if (Math.abs(half - lastShadowHalfExtent) > 1.0) {
             sun.shadow.camera.left = -half;
             sun.shadow.camera.right = half;
@@ -234,13 +263,13 @@ export const DockViewport: React.FC<DockViewportProps> = ({
           }
         } else {
           tmpShadowCenter.copy(tmpChaserPos);
-          if (Math.abs(12 - lastShadowHalfExtent) > 1.0) {
-            sun.shadow.camera.left = -12;
-            sun.shadow.camera.right = 12;
-            sun.shadow.camera.top = 12;
-            sun.shadow.camera.bottom = -12;
+          if (Math.abs(10 - lastShadowHalfExtent) > 1.0) {
+            sun.shadow.camera.left = -10;
+            sun.shadow.camera.right = 10;
+            sun.shadow.camera.top = 10;
+            sun.shadow.camera.bottom = -10;
             sun.shadow.camera.updateProjectionMatrix();
-            lastShadowHalfExtent = 12;
+            lastShadowHalfExtent = 10;
           }
         }
         sun.target.position.copy(tmpShadowCenter);
@@ -257,13 +286,12 @@ export const DockViewport: React.FC<DockViewportProps> = ({
         const margin = cur.frame.display.corridor_margin_m;
         const breached = cur.frame.outcome === 'corridor_breach' || cur.frame.outcome === 'hull_collision';
         const colHex = breached ? 0xff5a45 : margin < 2.0 ? 0xff7a33 : 0x8e6bff;
-        rig.corridorMat.color.setHex(colHex);
+        rig.corridorMat.uniforms.uColor.value.setHex(colHex);
+        rig.corridorMat.uniforms.uOpacity.value = breached ? 0.34 : 0.14;
         rig.corridorWireMat.color.setHex(colHex);
-        rig.corridorMat.opacity = breached ? 0.12 : 0.048;
-        // Keep red station exclusion sphere subtle & hide on close final approach unless breached
         rig.hullSphere.visible = showCorridorRef.current && (breached || range > 18);
 
-        // Update hold-point gate colors & hide passed gates in close-up/boresight so view stays unobstructed
+        // Update hold-point gate colors & hide passed gates in close-up/boresight for unobstructed view
         for (let i = 0; i < rig.holdGates.length; i++) {
           const gate = rig.holdGates[i];
           const done = Boolean(cur.frame.holds_completed[i]);
@@ -280,24 +308,25 @@ export const DockViewport: React.FC<DockViewportProps> = ({
         const drawCount = Math.max(1, cur.turnIndex + 1);
         rig.trailActive.geometry.setDrawRange(0, drawCount);
 
-        // Update thruster plumes with subtle realistic plasma flicker
-        const flicker = isPlayingRef.current ? 0.9 + 0.2 * Math.sin(nowMs * 0.045) : 1.0;
+        // Update empirical vacuum Draco RCS plumes (warm throat flash + wispy slate vapor mist)
+        const flicker = isPlayingRef.current ? 0.92 + 0.16 * Math.sin(nowMs * 0.05) : 1.0;
         for (let j = 0; j < rig.plumes.length; j++) {
           const intensity = cur.thrusterActive[j] ?? 0;
           const p = rig.plumes[j];
           if (intensity > 0.01) {
             p.group.visible = true;
-            const lenScale = (0.55 + 0.95 * intensity) * flicker;
-            const radScale = 0.7 + 0.4 * intensity;
+            const lenScale = (0.72 + 0.68 * intensity) * flicker;
+            const radScale = 0.82 + 0.28 * intensity;
             p.group.scale.set(radScale, lenScale, radScale);
-            p.innerMat.opacity = Math.min(1, 0.55 + 0.45 * intensity);
-            p.outerMat.opacity = Math.min(0.75, 0.25 + 0.45 * intensity);
+            p.innerMat.opacity = Math.min(0.95, 0.55 + 0.40 * intensity);
+            p.outerMat.opacity = Math.min(0.48, 0.22 + 0.26 * intensity);
+            p.flashMat.opacity = Math.min(1.0, 0.65 + 0.35 * intensity);
           } else {
             p.group.visible = false;
           }
         }
 
-        // Update orientation axes and relative velocity vector (always hidden in Boresight so COAS port view is unobstructed!)
+        // Update orientation axes and relative velocity vector (hidden in Boresight for clear COAS view)
         rig.axesGroup.visible = showVectorsRef.current && !isBoresight;
         physToThree(cur.frame.ring.u_ring_d, tmpVel);
         tmpVel.applyQuaternion(tmpTargetQuat);
@@ -323,36 +352,33 @@ export const DockViewport: React.FC<DockViewportProps> = ({
         } else {
           controls.enabled = false;
           if (preset === 'chase') {
-            // Position behind chaser along target -X_D looking smoothly past chaser toward station
             tmpForward.set(1, 0, 0).applyQuaternion(tmpTargetQuat);
             tmpSide.set(0, 0, 1).applyQuaternion(tmpTargetQuat);
             const dist = Math.min(34, Math.max(12, 10 + range * 0.14));
-            const heightOff = Math.min(11, Math.max(3.8, 3.2 + range * 0.04));
-            const sideOff = Math.min(12, Math.max(3.5, 3.0 + range * 0.04));
+            const heightOff = Math.min(11, Math.max(3.6, 3.0 + range * 0.04));
+            const sideOff = Math.min(12, Math.max(3.8, 3.2 + range * 0.04));
             camera.position
               .copy(tmpChaserPos)
               .addScaledVector(tmpForward, -dist)
               .addScaledVector(tmpUp, heightOff)
               .addScaledVector(tmpSide, sideOff);
-            // Look slightly ahead of chaser toward the passive ring
             const passivePos = new THREE.Vector3(-5, 0, 0).applyQuaternion(tmpTargetQuat).add(tmpTargetPos);
-            tmpLook.lerpVectors(tmpChaserPos, passivePos, range < 40 ? 0.45 : 0.22);
+            tmpLook.lerpVectors(tmpChaserPos, passivePos, range < 40 ? 0.48 : 0.22);
             camera.up.copy(tmpUp);
             camera.lookAt(tmpLook);
           } else if (preset === 'boresight') {
-            // Chaser active docking port camera looking along +X_B toward passive port
-            const ringWorld = new THREE.Vector3(4.15, 0, 0).applyQuaternion(tmpChaserQuat).add(tmpChaserPos);
+            // Chaser active docking port camera at +4.26m (just clear of +4.20m active petals) along +X_B
+            const ringWorld = new THREE.Vector3(4.26, 0, 0).applyQuaternion(tmpChaserQuat).add(tmpChaserPos);
             tmpForward.set(1, 0, 0).applyQuaternion(tmpChaserQuat);
             const chaserUp = new THREE.Vector3(0, 1, 0).applyQuaternion(tmpChaserQuat);
             camera.position.copy(ringWorld);
             camera.up.copy(chaserUp);
             camera.lookAt(ringWorld.clone().addScaledVector(tmpForward, 50));
           } else if (preset === 'corridor') {
-            // Side elevation perpendicular to corridor axis showing full approach & corridor envelope
             tmpForward.set(1, 0, 0).applyQuaternion(tmpTargetQuat);
             tmpSide.set(0, 0, 1).applyQuaternion(tmpTargetQuat);
             const midRange = Math.max(20, Math.min(155, range * 0.55));
-            const span = Math.max(42, Math.min(280, range * 1.15 + 32));
+            const span = Math.max(46, Math.min(285, range * 1.15 + 36));
             tmpLook
               .copy(tmpTargetPos)
               .addScaledVector(tmpForward, -(5 + midRange));
@@ -366,23 +392,24 @@ export const DockViewport: React.FC<DockViewportProps> = ({
         }
       }
 
-      renderer.render(scene, camera);
+      composer.render();
     };
 
     animId = requestAnimationFrame(renderFrame);
 
     return () => {
+      earthCancelled = true;
       cancelAnimationFrame(animId);
       resizeObs.disconnect();
       controls.removeEventListener('change', handleControlChange);
       controls.dispose();
-      stars.geometry.dispose();
-      (stars.material as THREE.Material).dispose();
       earthHorizon.dispose();
       scene.environment = null;
       orbitalEnv.dispose();
       rigRef.current?.dispose();
       rigRef.current = null;
+      bloomPass.dispose();
+      composer.dispose();
       renderer.dispose();
       if (renderer.domElement.parentNode === container) {
         container.removeChild(renderer.domElement);
@@ -391,7 +418,7 @@ export const DockViewport: React.FC<DockViewportProps> = ({
   }, [viewportId]);
 
   // Rebuild spacecraft/station/corridor/trail meshes whenever a new SimulatedFlight finishes loading,
-  // and asynchronously attach the cached Blender 5.3.0 PBR GLB spacecraft clones.
+  // and asynchronously attach the cached Blender 5.3.0 v2 1:1 PBR GLB spacecraft clones.
   useEffect(() => {
     const scene = sceneRef.current;
     if (!scene) return;
@@ -412,7 +439,6 @@ export const DockViewport: React.FC<DockViewportProps> = ({
         setGlbLoaded(true);
       })
       .catch((err) => {
-        // Keep lightweight procedural fallback silhouettes active if GLB fetch fails
         console.warn('SpaceBench GLB load fallback:', err);
       });
 
@@ -429,6 +455,7 @@ export const DockViewport: React.FC<DockViewportProps> = ({
       className="viewport-wrap sb-frame"
       data-viewport={viewportId}
       data-glb-loaded={glbLoaded ? 'true' : 'false'}
+      data-earth-loaded={earthLoaded ? 'true' : 'false'}
     >
       <div ref={containerRef} style={{ width: '100%', height: '100%' }} />
 

@@ -29,13 +29,15 @@ function configurePbrHierarchy(root: THREE.Object3D): void {
       for (const mat of mats) {
         if (!mat) continue;
         if (mat instanceof THREE.MeshStandardMaterial || mat instanceof THREE.MeshPhysicalMaterial) {
-          mat.envMapIntensity = 1.22;
+          // Real LEO high-contrast lighting: keep IBL low (0.35) so shadowed faces drop cleanly
+          // while brushed aluminum Whipple plates & copper-bronze SAWs catch crisp grazing highlights.
+          mat.envMapIntensity = 0.35;
           if (mat.aoMap) {
             mat.aoMapIntensity = 0.85;
           }
-          // Preserve crisp specular response on anodized titanium, MLI, solar coverglass, and TPS tiles
+          // Boost nav LEDs & IDSS ring floodlights slightly above 1.05 so UnrealBloomPass adds authentic halation
           if (mat.emissiveMap) {
-            mat.emissiveIntensity = Math.max(mat.emissiveIntensity, 1.35);
+            mat.emissiveIntensity = Math.max(mat.emissiveIntensity, 2.1);
           }
           mat.needsUpdate = true;
         }
@@ -62,7 +64,7 @@ function loadGlb(loader: GLTFLoader, url: string): Promise<THREE.Group> {
 }
 
 /**
- * Loads both Blender 5.3.0 PBR spacecraft GLBs once per browser session and caches the result.
+ * Loads both Blender 5.3.0 1:1 PBR spacecraft GLBs once per browser session and caches the result.
  * Both models are exported with export_yup=True matching SpaceBench's (x, z, -y) Three.js basis.
  */
 export function loadSpacecraftAssets(): Promise<LoadedSpacecraftAssets> {
@@ -74,7 +76,6 @@ export function loadSpacecraftAssets(): Promise<LoadedSpacecraftAssets> {
     ])
       .then(([dragonScene, issScene]) => ({ dragonScene, issScene }))
       .catch((err) => {
-        // Allow retry if a transient fetch error occurred
         cachedAssetsPromise = null;
         throw err;
       });
