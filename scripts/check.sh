@@ -10,7 +10,9 @@
 #   3. determinism   - Step 1 ABI probe + 15 scripted native-vs-Wasm pairs
 #   4. dock_parity   - Step 2 6-tier closed-loop native-vs-Wasm + bidirectional
 #                      cross-target action-log replay across all 5 hashes
-#   5. certification - 180/180 public certification flights (6 tiers x 30 seeds)
+#   5. text_parity   - Step 3 text path: native vs Wasm over Ticks action text per tier,
+#                      plus the Wasm text-error cases
+#   6. certification - 180/180 public certification flights (6 tiers x 30 seeds)
 #
 # Every gate runs even when an earlier one fails. Exit code 1 if any gate fails.
 
@@ -37,6 +39,7 @@ PASS_PHYSICS=0
 PASS_CLIPPY=0
 PASS_DETERMINISM=0
 PASS_DOCK_PARITY=0
+PASS_TEXT_PARITY=0
 PASS_CERTIFICATION=0
 
 echo ""
@@ -159,6 +162,52 @@ if [ "$PARITY_OK" -eq 1 ]; then
 fi
 
 echo ""
+echo "== gate: text_parity"
+TEXT_OK=1
+if [ "$NATIVE_BUILT" -eq 1 ] && [ "$WASM_BUILT" -eq 1 ]; then
+    echo "  wasm bytes: $(wc -c < "$WASM_FILE" | tr -d ' ')"
+    TEXT_TMP=$(mktemp -d)
+    trap 'rm -rf "$TEXT_TMP"' EXIT INT TERM
+    for tier in 1 2 3 4 5 6; do
+        t_actions="$TEXT_TMP/native_text_t${tier}.actions"
+        t_native=$("$NATIVE_BIN" --text "$tier" 0 --dump-actions "$t_actions" 2>&1 || true)
+        t_node=$(node "$NODE_SCRIPT" "$WASM_FILE" --text "$tier" 0 "$t_actions" 2>&1 || true)
+        t_dock=$("$NATIVE_BIN" --dock "$tier" 0 2>&1 || true)
+
+        docked_ok=0
+        case "$t_native" in
+            "outcome=Docked holds=7 violations=0 "*) docked_ok=1 ;;
+        esac
+        t_base="${t_native% text_fnv=*}"
+
+        if [ "$docked_ok" -eq 1 ] && [ "$t_native" = "$t_node" ] && [ "$t_base" = "$t_dock" ]; then
+            echo "  tier=$tier seed=0 text native+wasm -> match ($t_native)"
+        else
+            echo "  tier=$tier seed=0 text -> FAIL"
+            echo "    native text: $t_native"
+            echo "    wasm text:   $t_node"
+            echo "    native dock: $t_dock"
+            TEXT_OK=0
+        fi
+    done
+    echo "  text-errors (wasm):"
+    if t_errors=$(node "$NODE_SCRIPT" "$WASM_FILE" --text-errors 2>&1); then
+        printf '%s\n' "$t_errors" | sed 's/^/    /'
+    else
+        printf '%s\n' "$t_errors" | sed 's/^/    /'
+        echo "    text-errors exited nonzero"
+        TEXT_OK=0
+    fi
+    rm -rf "$TEXT_TMP"
+else
+    echo "  skipped (builds missing)"
+    TEXT_OK=0
+fi
+if [ "$TEXT_OK" -eq 1 ]; then
+    PASS_TEXT_PARITY=1
+fi
+
+echo ""
 echo "== gate: certification"
 if [ "$NATIVE_BUILT" -eq 1 ]; then
     if "$NATIVE_BIN" --certify; then
@@ -175,6 +224,7 @@ for pair in \
     "clippy:$PASS_CLIPPY" \
     "determinism:$PASS_DETERMINISM" \
     "dock_parity:$PASS_DOCK_PARITY" \
+    "text_parity:$PASS_TEXT_PARITY" \
     "certification:$PASS_CERTIFICATION"; do
     name=${pair%%:*}
     val=${pair##*:}

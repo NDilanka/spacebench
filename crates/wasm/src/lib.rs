@@ -7,6 +7,7 @@
 use spacebench_dock::events::{FailureReason, TerminalOutcome};
 use spacebench_dock::replay::{EpisodeHashes, replay_commands};
 use spacebench_dock::{ClassicalPilot, Command, CommandError, Episode, IdssRevFRule, Pilot, Tier};
+use spacebench_text::{ActionEncoding, parse_action, render_brief, render_display};
 use std::sync::Mutex;
 
 /// Fixed value that both builds return from [`spacebench_abi_probe`].
@@ -88,7 +89,8 @@ pub fn outcome_label(code: u64) -> &'static str {
     }
 }
 
-fn summarize_episode(ep: &Episode<IdssRevFRule>, log: Vec<Command>) -> DockRunSummary {
+/// Builds the canonical summary of `ep`, recording `log` as its action log.
+pub fn summarize_episode(ep: &Episode<IdssRevFRule>, log: Vec<Command>) -> DockRunSummary {
     let m = ep.metrics();
     let mut holds_mask = 0_u64;
     for (i, &done) in m.holds_completed.iter().enumerate() {
@@ -308,6 +310,61 @@ pub extern "C" fn spacebench_dock_replay_finish() -> u32 {
     1
 }
 
+/// Capacity in bytes of the action scratch buffer. The longest canonical Ticks action fits.
+const TEXT_ACTION_CAP: usize = 256;
+
+/// Capacity in bytes of the shared output buffer, sized above the brief and display texts.
+const TEXT_OUT_CAP: usize = 16_384;
+
+/// Text-driven episode and the count of actions it has accepted.
+struct TextSession {
+    episode: Episode<IdssRevFRule>,
+    accepted: u64,
+}
+
+/// Shared output buffer that the display and brief exports write into.
+struct TextOut {
+    bytes: [u8; TEXT_OUT_CAP],
+}
+
+/// Writes into a fixed byte slice. Once the slice is full, writes fail and the caller reports no text.
+struct FixedWriter<'a> {
+    buf: &'a mut [u8],
+    len: usize,
+}
+
+impl core::fmt::Write for FixedWriter<'_> {
+    fn write_str(&mut self, s: &str) -> core::fmt::Result {
+        let end = self.len.checked_add(s.len()).ok_or(core::fmt::Error)?;
+        let dst = self.buf.get_mut(self.len..end).ok_or(core::fmt::Error)?;
+        dst.copy_from_slice(s.as_bytes());
+        self.len = end;
+        Ok(())
+    }
+}
+
+static TEXT_SESSION: Mutex<Option<TextSession>> = Mutex::new(None);
+static TEXT_ACTION: Mutex<[u8; TEXT_ACTION_CAP]> = Mutex::new([0; TEXT_ACTION_CAP]);
+static TEXT_OUT: Mutex<TextOut> = Mutex::new(TextOut {
+    bytes: [0; TEXT_OUT_CAP],
+});
+
+/// Runs `render` into the shared output buffer and returns the byte length it wrote.
+///
+/// Returns `0` when `render` reports failure, so the host reads no text.
+fn write_text_out(render: impl FnOnce(&mut dyn core::fmt::Write) -> bool) -> u32 {
+    // reason: single-threaded Wasm host never poisons TEXT_OUT.
+    let mut out = TEXT_OUT.lock().expect("text out lock");
+    let mut sink = FixedWriter {
+        buf: &mut out.bytes[..],
+        len: 0,
+    };
+    if !render(&mut sink) {
+        return 0;
+    }
+    u32::try_from(sink.len).unwrap_or(0)
+}
+
 /// Starts a text-driven episode for `(tier, seed)`, replacing any text session.
 ///
 /// Returns `1` on success and `0` if `tier` is out of range. The session drives the same
@@ -316,8 +373,16 @@ pub extern "C" fn spacebench_dock_replay_finish() -> u32 {
 // reason: fixed Wasm export symbol required by the browser viewer.
 #[unsafe(no_mangle)]
 pub extern "C" fn spacebench_text_begin(tier: u32, seed: u64) -> u32 {
-    let _ = (tier, seed);
-    todo!()
+    let Some(t) = tier_from_u32(tier) else {
+        return 0;
+    };
+    // reason: single-threaded Wasm host never poisons TEXT_SESSION.
+    let mut slot = TEXT_SESSION.lock().expect("text session lock");
+    *slot = Some(TextSession {
+        episode: Episode::new(t, seed),
+        accepted: 0,
+    });
+    1
 }
 
 /// Pointer to the static scratch buffer the host writes one action into (`Ticks` text, no NUL).
@@ -326,7 +391,9 @@ pub extern "C" fn spacebench_text_begin(tier: u32, seed: u64) -> u32 {
 // reason: fixed Wasm export symbol required by the browser viewer.
 #[unsafe(no_mangle)]
 pub extern "C" fn spacebench_text_action_ptr() -> *mut u8 {
-    todo!()
+    // reason: single-threaded Wasm host never poisons TEXT_ACTION.
+    let mut scratch = TEXT_ACTION.lock().expect("text action lock");
+    scratch.as_mut_ptr()
 }
 
 /// Capacity in bytes of the scratch buffer, at least `256`, which holds the longest canonical
@@ -334,7 +401,7 @@ pub extern "C" fn spacebench_text_action_ptr() -> *mut u8 {
 // reason: fixed Wasm export symbol required by the browser viewer.
 #[unsafe(no_mangle)]
 pub extern "C" fn spacebench_text_action_cap() -> u32 {
-    todo!()
+    u32::try_from(TEXT_ACTION_CAP).unwrap_or(0)
 }
 
 /// Parses and executes the first `len` bytes of the scratch buffer as one `Ticks` action.
@@ -347,8 +414,32 @@ pub extern "C" fn spacebench_text_action_cap() -> u32 {
 // reason: fixed Wasm export symbol required by the browser viewer.
 #[unsafe(no_mangle)]
 pub extern "C" fn spacebench_text_step(len: u32) -> u32 {
-    let _ = len;
-    todo!()
+    // reason: single-threaded Wasm host never poisons TEXT_SESSION.
+    let mut slot = TEXT_SESSION.lock().expect("text session lock");
+    let Some(sess) = slot.as_mut() else {
+        return 1;
+    };
+    let len = usize::try_from(len).unwrap_or(usize::MAX);
+    if len > TEXT_ACTION_CAP {
+        return 4;
+    }
+    let mut action = [0_u8; TEXT_ACTION_CAP];
+    {
+        // reason: single-threaded Wasm host never poisons TEXT_ACTION.
+        let scratch = TEXT_ACTION.lock().expect("text action lock");
+        action[..len].copy_from_slice(&scratch[..len]);
+    }
+    let Ok(text) = core::str::from_utf8(&action[..len]) else {
+        return 5;
+    };
+    let Ok(cmd) = parse_action(text, ActionEncoding::Ticks) else {
+        return 6;
+    };
+    if sess.episode.step_turn(cmd).is_err() {
+        return 7;
+    }
+    sess.accepted += 1;
+    0
 }
 
 /// Renders the current display into the shared output buffer, at the brief's precision.
@@ -357,7 +448,14 @@ pub extern "C" fn spacebench_text_step(len: u32) -> u32 {
 // reason: fixed Wasm export symbol required by the browser viewer.
 #[unsafe(no_mangle)]
 pub extern "C" fn spacebench_text_display() -> u32 {
-    todo!()
+    // reason: single-threaded Wasm host never poisons TEXT_SESSION.
+    let slot = TEXT_SESSION.lock().expect("text session lock");
+    let Some(sess) = slot.as_ref() else {
+        return 0;
+    };
+    let display = sess.episode.observe();
+    let precision = &sess.episode.brief().display_precision;
+    write_text_out(|sink| render_display(&display, precision, sink).is_ok())
 }
 
 /// Renders the brief into the shared output buffer, with the action grammar in `Ticks`.
@@ -366,7 +464,13 @@ pub extern "C" fn spacebench_text_display() -> u32 {
 // reason: fixed Wasm export symbol required by the browser viewer.
 #[unsafe(no_mangle)]
 pub extern "C" fn spacebench_text_brief() -> u32 {
-    todo!()
+    // reason: single-threaded Wasm host never poisons TEXT_SESSION.
+    let slot = TEXT_SESSION.lock().expect("text session lock");
+    let Some(sess) = slot.as_ref() else {
+        return 0;
+    };
+    let brief = sess.episode.brief();
+    write_text_out(|sink| render_brief(brief, ActionEncoding::Ticks, sink).is_ok())
 }
 
 /// Pointer to the shared output buffer that `spacebench_text_display` and
@@ -376,7 +480,9 @@ pub extern "C" fn spacebench_text_brief() -> u32 {
 // reason: fixed Wasm export symbol required by the browser viewer.
 #[unsafe(no_mangle)]
 pub extern "C" fn spacebench_text_out_ptr() -> *const u8 {
-    todo!()
+    // reason: single-threaded Wasm host never poisons TEXT_OUT.
+    let out = TEXT_OUT.lock().expect("text out lock");
+    out.bytes.as_ptr()
 }
 
 /// Hash `index` (`0` config .. `4` outcome) of the text-driven episode.
@@ -385,8 +491,20 @@ pub extern "C" fn spacebench_text_out_ptr() -> *const u8 {
 // reason: fixed Wasm export symbol required by the browser viewer.
 #[unsafe(no_mangle)]
 pub extern "C" fn spacebench_text_hash(index: u32) -> u64 {
-    let _ = index;
-    todo!()
+    // reason: single-threaded Wasm host never poisons TEXT_SESSION.
+    let slot = TEXT_SESSION.lock().expect("text session lock");
+    let Some(sess) = slot.as_ref() else {
+        return 0;
+    };
+    let h = sess.episode.hashes();
+    match index {
+        0 => h.config_hash,
+        1 => h.truth_hash,
+        2 => h.display_hash,
+        3 => h.command_hash,
+        4 => h.outcome_hash,
+        _ => 0,
+    }
 }
 
 /// Meta word `index` of the text-driven episode, same layout as `spacebench_dock_result_meta`.
@@ -396,6 +514,19 @@ pub extern "C" fn spacebench_text_hash(index: u32) -> u64 {
 // reason: fixed Wasm export symbol required by the browser viewer.
 #[unsafe(no_mangle)]
 pub extern "C" fn spacebench_text_meta(index: u32) -> u64 {
-    let _ = index;
-    todo!()
+    // reason: single-threaded Wasm host never poisons TEXT_SESSION.
+    let slot = TEXT_SESSION.lock().expect("text session lock");
+    let Some(sess) = slot.as_ref() else {
+        return 0;
+    };
+    let s = summarize_episode(&sess.episode, Vec::new());
+    match index {
+        0 => s.outcome_code,
+        1 => s.holds_mask,
+        2 => s.safety_violations,
+        3 => s.elapsed_ticks,
+        4 => s.turns_taken,
+        5 => sess.accepted,
+        _ => 0,
+    }
 }

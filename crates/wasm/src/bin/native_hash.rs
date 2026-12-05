@@ -5,14 +5,21 @@
 //! - `native_hash <seed> <ticks>`
 //! - `native_hash --dock <tier 1..6> <seed> [--dump-log <path>]`
 //! - `native_hash --replay <tier 1..6> <seed> <log_path>`
+//! - `native_hash --text <tier 1..6> <seed> [--dump-actions <path>]`
 //! - `native_hash --certify`
 //!
 //! Bad arguments print a message to stderr and exit with code 2.
 
 use spacebench_dock::scenario::ALL_TIERS;
-use spacebench_dock::{ClassicalPilot, Command, Episode, Pilot, TerminalOutcome};
+use spacebench_dock::{
+    ClassicalPilot, Command, Episode, IdssRevFRule, Pilot, TerminalOutcome, Tier,
+};
+use spacebench_text::{
+    ActionEncoding, parse_action, parse_display, render_action, render_brief, render_display,
+};
 use spacebench_wasm::{
-    format_dock_summary, run_dock_closed_loop, run_dock_replay, tier_from_u32,
+    DockRunSummary, format_dock_summary, run_dock_closed_loop, run_dock_replay,
+    summarize_episode, tier_from_u32,
 };
 use std::fs;
 use std::process::ExitCode;
@@ -22,6 +29,7 @@ usage: native_hash --probe
        native_hash <seed> <ticks>
        native_hash --dock <tier 1..6> <seed> [--dump-log <path>]
        native_hash --replay <tier 1..6> <seed> <log_path>
+       native_hash --text <tier 1..6> <seed> [--dump-actions <path>]
        native_hash --certify";
 
 fn write_log(path: &str, commands: &[Command]) -> Result<(), String> {
@@ -124,6 +132,106 @@ fn run_certify() -> ExitCode {
     }
 }
 
+/// FNV-1a 64-bit offset basis.
+const FNV_OFFSET: u64 = 0xcbf2_9ce4_8422_2325;
+/// FNV-1a 64-bit prime.
+const FNV_PRIME: u64 = 0x0000_0100_0000_01b3;
+
+/// Folds `bytes` into the running FNV-1a 64-bit hash `hash`.
+fn fnv1a_extend(mut hash: u64, bytes: &[u8]) -> u64 {
+    for &byte in bytes {
+        hash ^= u64::from(byte);
+        hash = hash.wrapping_mul(FNV_PRIME);
+    }
+    hash
+}
+
+/// Renders the current display of `ep` at the brief's display precision.
+fn render_display_text(ep: &Episode<IdssRevFRule>) -> Result<String, String> {
+    let display = ep.observe();
+    let mut text = String::new();
+    render_display(&display, &ep.brief().display_precision, &mut text)
+        .map_err(|err| format!("display render failed: {err:?}"))?;
+    Ok(text)
+}
+
+/// Result of one text-driven closed-loop flight.
+struct TextRun {
+    /// Canonical summary, built from the same `Episode` the Wasm text path drives.
+    summary: DockRunSummary,
+    /// Rendered `Ticks` action line for each accepted turn, in order.
+    actions: Vec<String>,
+    /// FNV-1a 64 over the brief text, the display before the first turn, and the display after each accepted turn.
+    text_fnv: u64,
+}
+
+/// Flies `(tier, seed)` with [`ClassicalPilot`] using text only: each display is rendered and
+/// parsed back, and each command is rendered as `Ticks` text and parsed back before it is stepped.
+fn run_text_closed_loop(tier: Tier, seed: u64) -> Result<TextRun, String> {
+    let mut ep = Episode::<IdssRevFRule>::new(tier, seed);
+    let brief = *ep.brief();
+    let mut pilot = ClassicalPilot::new(&brief);
+
+    let mut brief_text = String::new();
+    render_brief(&brief, ActionEncoding::Ticks, &mut brief_text)
+        .map_err(|err| format!("brief render failed: {err}"))?;
+    let mut text_fnv = fnv1a_extend(FNV_OFFSET, brief_text.as_bytes());
+
+    let mut display_text = render_display_text(&ep)?;
+    text_fnv = fnv1a_extend(text_fnv, display_text.as_bytes());
+
+    let mut log = Vec::new();
+    let mut actions = Vec::new();
+    while ep.outcome().is_none() {
+        let parsed = parse_display(&display_text, &brief.display_precision)
+            .map_err(|err| format!("display parse failed: {err:?}"))?;
+        let cmd = pilot.decide(&brief, &parsed);
+
+        let mut action = String::new();
+        render_action(&cmd, ActionEncoding::Ticks, &mut action)
+            .map_err(|err| format!("action render failed: {err:?}"))?;
+        let typed = parse_action(&action, ActionEncoding::Ticks)
+            .map_err(|err| format!("action parse failed for `{action}`: {err:?}"))?;
+        ep.step_turn(typed)
+            .map_err(|err| format!("step rejected `{action}`: {err:?}"))?;
+        log.push(typed);
+        actions.push(action);
+
+        display_text = render_display_text(&ep)?;
+        text_fnv = fnv1a_extend(text_fnv, display_text.as_bytes());
+    }
+    Ok(TextRun {
+        summary: summarize_episode(&ep, log),
+        actions,
+        text_fnv,
+    })
+}
+
+/// Runs the text-driven flight for `tier` and `seed`, optionally writes its action lines to
+/// `dump_path`, and prints the canonical summary followed by the text hash.
+fn run_text(tier: Tier, seed: u64, dump_path: Option<&str>) -> ExitCode {
+    let run = match run_text_closed_loop(tier, seed) {
+        Ok(run) => run,
+        Err(err) => {
+            eprintln!("native_hash: text run failed: {err}");
+            return ExitCode::FAILURE;
+        }
+    };
+    if let Some(path) = dump_path {
+        let mut out = String::new();
+        for line in &run.actions {
+            out.push_str(line);
+            out.push('\n');
+        }
+        if let Err(err) = fs::write(path, out) {
+            eprintln!("native_hash: failed to write action log {path}: {err}");
+            return ExitCode::FAILURE;
+        }
+    }
+    println!("{} text_fnv={:016x}", format_dock_summary(&run.summary), run.text_fnv);
+    ExitCode::SUCCESS
+}
+
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args_os()
         .skip(1)
@@ -187,6 +295,28 @@ fn main() -> ExitCode {
                         ExitCode::FAILURE
                     }
                 },
+                _ => {
+                    eprintln!("native_hash: tier must be 1..6 and seed must be a u64");
+                    eprintln!("{USAGE}");
+                    ExitCode::from(2)
+                }
+            }
+        }
+        [flag, tier_s, seed_s] if flag == "--text" => {
+            match (tier_s.parse::<u32>().ok().and_then(tier_from_u32), seed_s.parse::<u64>()) {
+                (Some(tier), Ok(seed)) => run_text(tier, seed, None),
+                _ => {
+                    eprintln!("native_hash: tier must be 1..6 and seed must be a u64");
+                    eprintln!("{USAGE}");
+                    ExitCode::from(2)
+                }
+            }
+        }
+        [flag, tier_s, seed_s, dump_flag, path]
+            if flag == "--text" && dump_flag == "--dump-actions" =>
+        {
+            match (tier_s.parse::<u32>().ok().and_then(tier_from_u32), seed_s.parse::<u64>()) {
+                (Some(tier), Ok(seed)) => run_text(tier, seed, Some(path.as_str())),
                 _ => {
                     eprintln!("native_hash: tier must be 1..6 and seed must be a u64");
                     eprintln!("{USAGE}");
