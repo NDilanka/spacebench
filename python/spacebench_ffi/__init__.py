@@ -1,8 +1,6 @@
 """Thin ctypes wrapper over the SpaceBench Dock C ABI (library spacebench_dock_ffi).
 
-Contract status: the structures, constants, prototypes and the Flight class below are the
-contract. Every function and method that would call the library raises NotImplementedError, so
-nothing here is working yet. Importing this module never loads the library.
+Importing this module never loads the library.
 
 Only the standard library is used. The file is ASCII. The constants and layouts mirror the C
 header in crates/ffi/src/lib.rs.
@@ -14,6 +12,8 @@ SPACEBENCH_DOCK_LIB. If neither is given, load_library() raises SpaceBenchError.
 from __future__ import annotations
 
 import ctypes
+import os
+import threading
 
 LIBRARY_ENV = "SPACEBENCH_DOCK_LIB"
 
@@ -151,7 +151,93 @@ def load_library(path: str | None = None) -> ctypes.CDLL:
     Raises SpaceBenchError if no path is given and SPACEBENCH_DOCK_LIB is unset, or if the
     library reports a different ABI version.
     """
-    raise NotImplementedError("contract only: load_library is not implemented")
+    if path is None:
+        path = os.environ.get(LIBRARY_ENV)
+    if not path:
+        raise SpaceBenchError(
+            SB_ERR_BAD_ARGUMENT, None, f"no library path given and {LIBRARY_ENV} is unset"
+        )
+    lib = ctypes.CDLL(path)
+    for name, argtypes, restype in PROTOTYPES:
+        fn = getattr(lib, name)
+        fn.argtypes = argtypes
+        fn.restype = restype
+    version = lib.sb_abi_version()
+    if version != ABI_VERSION:
+        raise SpaceBenchError(
+            SB_ERR_BAD_ARGUMENT,
+            None,
+            f"library reports ABI version {version}, this wrapper needs {ABI_VERSION}",
+        )
+    return lib
+
+
+_DEFAULT_LIBRARY: ctypes.CDLL | None = None
+_DEFAULT_LOCK = threading.Lock()
+
+
+def _u(value: int, bits: int, name: str) -> int:
+    """Returns value if it fits an unsigned integer of the given width, else raises BAD_ARGUMENT.
+
+    ctypes would silently wrap an out-of-range integer, so the range is checked here.
+    """
+    if not 0 <= value < (1 << bits):
+        raise SpaceBenchError(
+            SB_ERR_BAD_ARGUMENT, None, f"{name} must be from 0 to {(1 << bits) - 1}"
+        )
+    return value
+
+
+def _default_library() -> ctypes.CDLL:
+    """Returns the library that Flight uses when it is given no lib, loading it once."""
+    global _DEFAULT_LIBRARY
+    with _DEFAULT_LOCK:
+        if _DEFAULT_LIBRARY is None:
+            _DEFAULT_LIBRARY = load_library()
+        return _DEFAULT_LIBRARY
+
+
+def _fetch(lib: ctypes.CDLL, name: str, *args: int) -> tuple[int, str | None]:
+    """Calls one text export, growing the buffer to the length it reports if needed.
+
+    Returns (status, text). The text is None when the status is not SB_OK.
+    """
+    fn = getattr(lib, name)
+    needed = ctypes.c_size_t(0)
+    buf = None
+    cap = 0
+    for _ in range(4):
+        status = fn(*args, buf, cap, ctypes.byref(needed))
+        if status == SB_OK:
+            if needed.value == 0:
+                return SB_OK, ""
+            return SB_OK, buf.raw[: needed.value].decode("utf-8")
+        if status != SB_ERR_BUFFER_TOO_SMALL:
+            return status, None
+        cap = needed.value
+        buf = ctypes.create_string_buffer(cap)
+    return SB_ERR_BUFFER_TOO_SMALL, None
+
+
+def _error(lib: ctypes.CDLL, status: int, detail: int | None = None) -> SpaceBenchError:
+    """Builds the SpaceBenchError for a non-OK status, with the library's text for it."""
+    kept = detail if status in (SB_ERR_ACTION_PARSE, SB_ERR_COMMAND) else None
+    _, message = _fetch(lib, "sb_status_text", status, kept or 0)
+    return SpaceBenchError(status, kept, message or "")
+
+
+def _check(lib: ctypes.CDLL, status: int) -> None:
+    """Raises SpaceBenchError unless status is SB_OK."""
+    if status != SB_OK:
+        raise _error(lib, status)
+
+
+def _text(lib: ctypes.CDLL, name: str, *args: int) -> str:
+    """Returns the text from a text export, or raises SpaceBenchError."""
+    status, text = _fetch(lib, name, *args)
+    if status != SB_OK or text is None:
+        raise _error(lib, status)
+    return text
 
 
 class Flight:
@@ -173,15 +259,23 @@ class Flight:
 
         Raises SpaceBenchError on a non-OK status.
         """
-        raise NotImplementedError("contract only: Flight.__init__ is not implemented")
+        self._lib = lib if lib is not None else _default_library()
+        self._handle = 0
+        handle = ctypes.c_uint64(0)
+        flags = FLAG_TEACHER if teacher else 0
+        status = self._lib.sb_new(
+            _u(tier, 32, "tier"), _u(seed, 64, "seed"), flags, ctypes.byref(handle)
+        )
+        _check(self._lib, status)
+        self._handle = handle.value
 
     def brief(self, encoding: int = ENCODING_TICKS) -> str:
         """Returns the brief text, with the action grammar in the given encoding."""
-        raise NotImplementedError("contract only: Flight.brief is not implemented")
+        return _text(self._lib, "sb_brief_text", self._handle, _u(encoding, 32, "encoding"))
 
     def display(self) -> str:
         """Returns the current display text, the text of Episode::observe."""
-        raise NotImplementedError("contract only: Flight.display is not implemented")
+        return _text(self._lib, "sb_display_text", self._handle)
 
     def step(self, action: str, encoding: int = ENCODING_TICKS) -> SbTurn:
         """Steps the episode with one action line and returns the turn.
@@ -190,15 +284,30 @@ class Flight:
         SB_ERR_ACTION_PARSE or SB_ERR_COMMAND and the detail number. A rejected action advances
         nothing.
         """
-        raise NotImplementedError("contract only: Flight.step is not implemented")
+        _u(encoding, 32, "encoding")
+        try:
+            raw = action.encode("utf-8")
+        except UnicodeEncodeError as exc:
+            raise SpaceBenchError(SB_ERR_NOT_UTF8, None, "action is not UTF-8 text") from exc
+        turn = SbTurn()
+        status = self._lib.sb_step_text(
+            self._handle, encoding, raw, len(raw), ctypes.byref(turn)
+        )
+        if status != SB_OK:
+            raise _error(self._lib, status, turn.detail)
+        return turn
 
     def metrics(self) -> SbMetrics:
         """Returns the metrics of the episode so far."""
-        raise NotImplementedError("contract only: Flight.metrics is not implemented")
+        out = SbMetrics()
+        _check(self._lib, self._lib.sb_metrics(self._handle, ctypes.byref(out)))
+        return out
 
     def hashes(self) -> SbHashes:
         """Returns the five canonical hashes of the episode so far."""
-        raise NotImplementedError("contract only: Flight.hashes is not implemented")
+        out = SbHashes()
+        _check(self._lib, self._lib.sb_hashes(self._handle, ctypes.byref(out)))
+        return out
 
     def teacher_action(
         self,
@@ -212,12 +321,26 @@ class Flight:
         is as described in crates/ffi/src/lib.rs. Requires teacher=True in the constructor. After
         the terminal outcome it raises SpaceBenchError with status SB_ERR_EPISODE_ENDED.
         """
-        raise NotImplementedError("contract only: Flight.teacher_action is not implemented")
+        return _text(
+            self._lib,
+            "sb_teacher_action_text",
+            self._handle,
+            _u(teacher, 32, "teacher"),
+            _u(param, 32, "param"),
+            _u(encoding, 32, "encoding"),
+        )
 
     def clone(self) -> Flight:
         """Returns a new, independent Flight with the same state."""
-        raise NotImplementedError("contract only: Flight.clone is not implemented")
+        out = ctypes.c_uint64(0)
+        _check(self._lib, self._lib.sb_clone(self._handle, ctypes.byref(out)))
+        twin = type(self).__new__(type(self))
+        twin._lib = self._lib
+        twin._handle = out.value
+        return twin
 
     def close(self) -> None:
         """Frees the handle. Calling it again does nothing."""
-        raise NotImplementedError("contract only: Flight.close is not implemented")
+        handle, self._handle = self._handle, 0
+        if handle != 0:
+            _check(self._lib, self._lib.sb_free(handle))
