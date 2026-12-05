@@ -1,10 +1,5 @@
 //! C ABI over SpaceBench Dock for a Python host that loads the library with `ctypes`.
 //!
-//! Contract status: the C header below and the Rust signatures are the contract. Every function
-//! body is `todo!()`, so nothing in this crate is working yet. A panic that crosses an
-//! `extern "C"` boundary aborts the process, so no export may be called before its body is
-//! written.
-//!
 //! `unsafe` appears only in this crate and in the wasm exports. Each `unsafe` attribute carries a
 //! one-line reason comment.
 //!
@@ -151,6 +146,17 @@
 //! non-null pointer is valid. The caller must pass pointers that are null or valid for the
 //! stated length for the whole call.
 
+mod boundary;
+mod codes;
+mod messages;
+mod session;
+mod table;
+
+use crate::boundary::{guard, lock, null_buffer, write_bytes};
+use crate::codes::{encoding_from_code, teacher_from_code, tier_from_code};
+use crate::messages::status_line;
+use crate::session::Session;
+
 /// `SB_ABI_VERSION`: the version of this C ABI. The Python wrapper checks it after loading.
 pub const SB_ABI_VERSION: u32 = 1;
 
@@ -260,7 +266,7 @@ pub struct SbTurn {
 // reason: the exported symbol name must stay fixed so the host can find it.
 #[unsafe(no_mangle)]
 pub extern "C" fn sb_abi_version() -> u32 {
-    todo!()
+    SB_ABI_VERSION
 }
 
 /// Creates an episode for `tier` (`1` to `6`) and `seed`, with `flags` (`0` or `SB_FLAG_TEACHER`).
@@ -274,8 +280,25 @@ pub extern "C" fn sb_abi_version() -> u32 {
 // reason: the exported symbol name must stay fixed so the host can find it.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sb_new(tier: u32, seed: u64, flags: u32, out_handle: *mut u64) -> i32 {
-    let _ = (tier, seed, flags, out_handle);
-    todo!()
+    guard(|| {
+        if out_handle.is_null() {
+            return SB_ERR_NULL_POINTER;
+        }
+        let Some(tier) = tier_from_code(tier) else {
+            return SB_ERR_BAD_ARGUMENT;
+        };
+        if flags & !SB_FLAG_TEACHER != 0 {
+            return SB_ERR_BAD_ARGUMENT;
+        }
+        match table::insert(Session::new(tier, seed, flags & SB_FLAG_TEACHER != 0)) {
+            Ok(handle) => {
+                // SAFETY: out_handle is non-null, and the contract makes it valid for one u64 write.
+                unsafe { out_handle.write(handle) };
+                SB_OK
+            }
+            Err(status) => status,
+        }
+    })
 }
 
 /// Frees `handle`. The slot is released and its generation changes, so the old handle is invalid.
@@ -284,8 +307,10 @@ pub unsafe extern "C" fn sb_new(tier: u32, seed: u64, flags: u32, out_handle: *m
 // reason: the exported symbol name must stay fixed so the host can find it.
 #[unsafe(no_mangle)]
 pub extern "C" fn sb_free(handle: u64) -> i32 {
-    let _ = handle;
-    todo!()
+    guard(|| match table::remove(handle) {
+        Ok(_session) => SB_OK,
+        Err(status) => status,
+    })
 }
 
 /// Copies `handle` into a new handle, written to `*out_handle` on `SB_OK`.
@@ -299,8 +324,24 @@ pub extern "C" fn sb_free(handle: u64) -> i32 {
 // reason: the exported symbol name must stay fixed so the host can find it.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sb_clone(handle: u64, out_handle: *mut u64) -> i32 {
-    let _ = (handle, out_handle);
-    todo!()
+    guard(|| {
+        if out_handle.is_null() {
+            return SB_ERR_NULL_POINTER;
+        }
+        let slot = match table::get(handle) {
+            Ok(slot) => slot,
+            Err(status) => return status,
+        };
+        let copy = lock(&slot).clone();
+        match table::insert(copy) {
+            Ok(handle) => {
+                // SAFETY: out_handle is non-null, and the contract makes it valid for one u64 write.
+                unsafe { out_handle.write(handle) };
+                SB_OK
+            }
+            Err(status) => status,
+        }
+    })
 }
 
 /// Writes the brief text of `handle`, with the action grammar in `encoding`, into `buf`.
@@ -320,8 +361,24 @@ pub unsafe extern "C" fn sb_brief_text(
     cap: usize,
     out_len: *mut usize,
 ) -> i32 {
-    let _ = (handle, encoding, buf, cap, out_len);
-    todo!()
+    guard(|| {
+        if out_len.is_null() || null_buffer(buf, cap) {
+            return SB_ERR_NULL_POINTER;
+        }
+        let slot = match table::get(handle) {
+            Ok(slot) => slot,
+            Err(status) => return status,
+        };
+        let Some(encoding) = encoding_from_code(encoding) else {
+            return SB_ERR_BAD_ARGUMENT;
+        };
+        let text = lock(&slot).brief_text(encoding);
+        match text {
+            // SAFETY: buf and out_len passed the checks above, and the contract makes them valid.
+            Ok(text) => unsafe { write_bytes(text.as_bytes(), buf, cap, out_len) },
+            Err(status) => status,
+        }
+    })
 }
 
 /// Writes the current display text of `handle` into `buf`.
@@ -340,8 +397,21 @@ pub unsafe extern "C" fn sb_display_text(
     cap: usize,
     out_len: *mut usize,
 ) -> i32 {
-    let _ = (handle, buf, cap, out_len);
-    todo!()
+    guard(|| {
+        if out_len.is_null() || null_buffer(buf, cap) {
+            return SB_ERR_NULL_POINTER;
+        }
+        let slot = match table::get(handle) {
+            Ok(slot) => slot,
+            Err(status) => return status,
+        };
+        let text = lock(&slot).display_text();
+        match text {
+            // SAFETY: buf and out_len passed the checks above, and the contract makes them valid.
+            Ok(text) => unsafe { write_bytes(text.as_bytes(), buf, cap, out_len) },
+            Err(status) => status,
+        }
+    })
 }
 
 /// Parses `len` bytes at `action` as one action in `encoding` and steps the episode with it.
@@ -365,8 +435,36 @@ pub unsafe extern "C" fn sb_step_text(
     len: usize,
     out: *mut SbTurn,
 ) -> i32 {
-    let _ = (handle, encoding, action, len, out);
-    todo!()
+    guard(|| {
+        if action.is_null() || out.is_null() {
+            return SB_ERR_NULL_POINTER;
+        }
+        let slot = match table::get(handle) {
+            Ok(slot) => slot,
+            Err(status) => return status,
+        };
+        let Some(encoding) = encoding_from_code(encoding) else {
+            return SB_ERR_BAD_ARGUMENT;
+        };
+        // SAFETY: action is non-null, and the contract makes it valid for len byte reads.
+        let bytes = unsafe { std::slice::from_raw_parts(action, len) };
+        let Ok(text) = std::str::from_utf8(bytes) else {
+            return SB_ERR_NOT_UTF8;
+        };
+        let result = lock(&slot).step(encoding, text);
+        match result {
+            Ok(turn) => {
+                // SAFETY: out is non-null, and the contract makes it valid for one SbTurn write.
+                unsafe { out.write(turn) };
+                SB_OK
+            }
+            Err(rejected) => {
+                // SAFETY: out is non-null, and the contract makes it valid for one SbTurn write.
+                unsafe { out.write(rejected.turn) };
+                rejected.status
+            }
+        }
+    })
 }
 
 /// Writes the metrics of `handle` to `*out` on `SB_OK`.
@@ -377,8 +475,19 @@ pub unsafe extern "C" fn sb_step_text(
 // reason: the exported symbol name must stay fixed so the host can find it.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sb_metrics(handle: u64, out: *mut SbMetrics) -> i32 {
-    let _ = (handle, out);
-    todo!()
+    guard(|| {
+        if out.is_null() {
+            return SB_ERR_NULL_POINTER;
+        }
+        let slot = match table::get(handle) {
+            Ok(slot) => slot,
+            Err(status) => return status,
+        };
+        let metrics = lock(&slot).metrics();
+        // SAFETY: out is non-null, and the contract makes it valid for one SbMetrics write.
+        unsafe { out.write(metrics) };
+        SB_OK
+    })
 }
 
 /// Writes the five canonical hashes of `handle` to `*out` on `SB_OK`.
@@ -389,8 +498,19 @@ pub unsafe extern "C" fn sb_metrics(handle: u64, out: *mut SbMetrics) -> i32 {
 // reason: the exported symbol name must stay fixed so the host can find it.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sb_hashes(handle: u64, out: *mut SbHashes) -> i32 {
-    let _ = (handle, out);
-    todo!()
+    guard(|| {
+        if out.is_null() {
+            return SB_ERR_NULL_POINTER;
+        }
+        let slot = match table::get(handle) {
+            Ok(slot) => slot,
+            Err(status) => return status,
+        };
+        let hashes = lock(&slot).hashes();
+        // SAFETY: out is non-null, and the contract makes it valid for one SbHashes write.
+        unsafe { out.write(hashes) };
+        SB_OK
+    })
 }
 
 /// Writes the action text of the teacher's command for the current turn into `buf`.
@@ -417,8 +537,32 @@ pub unsafe extern "C" fn sb_teacher_action_text(
     cap: usize,
     out_len: *mut usize,
 ) -> i32 {
-    let _ = (handle, teacher, param, encoding, buf, cap, out_len);
-    todo!()
+    guard(|| {
+        if out_len.is_null() || null_buffer(buf, cap) {
+            return SB_ERR_NULL_POINTER;
+        }
+        let slot = match table::get(handle) {
+            Ok(slot) => slot,
+            Err(status) => return status,
+        };
+        let Some(kind) = teacher_from_code(teacher, param) else {
+            return SB_ERR_BAD_ARGUMENT;
+        };
+        let Some(encoding) = encoding_from_code(encoding) else {
+            return SB_ERR_BAD_ARGUMENT;
+        };
+        let mut session = lock(&slot);
+        let staged = match session.teacher_stage(kind, encoding) {
+            Ok(staged) => staged,
+            Err(status) => return status,
+        };
+        // SAFETY: buf and out_len passed the checks above, and the contract makes them valid.
+        let status = unsafe { write_bytes(staged.text.as_bytes(), buf, cap, out_len) };
+        if status == SB_OK {
+            session.teacher_apply(staged);
+        }
+        status
+    })
 }
 
 /// Writes a one-line English description of `status` into `buf`, and sets `*out_len`.
@@ -440,6 +584,14 @@ pub unsafe extern "C" fn sb_status_text(
     cap: usize,
     out_len: *mut usize,
 ) -> i32 {
-    let _ = (status, detail, buf, cap, out_len);
-    todo!()
+    guard(|| {
+        if out_len.is_null() || null_buffer(buf, cap) {
+            return SB_ERR_NULL_POINTER;
+        }
+        let Some(line) = status_line(status, detail) else {
+            return SB_ERR_BAD_ARGUMENT;
+        };
+        // SAFETY: buf and out_len passed the checks above, and the contract makes them valid.
+        unsafe { write_bytes(line.as_bytes(), buf, cap, out_len) }
+    })
 }
