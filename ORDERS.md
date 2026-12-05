@@ -637,3 +637,59 @@ Workers never touch this file.
   - Expected result: green on all checks above.
   - Told: `AGENTS.md`, `/home/boxes/spacebench-handoff/order-3.x-rules.md` and
     `/home/boxes/spacebench-handoff/order-3.4.md`. Not told: what the Python host is for.
+
+### 2026-12-05T04:46Z Receipt for Order 3.4 (accepted by the person)
+
+- **Order 3.4 receipt (`492dda1` on `order/3.4`, merged to `main` as `6530c4b`, `--no-ff`):**
+  - Files changed: `crates/ffi/src/{boundary,codes,lib,messages,session,table}.rs`,
+    `crates/ffi/tests/{abi_table,contract}.rs`, `python/spacebench_ffi/{__init__,selftest}.py`
+    (10 files, +2274/-39), inside the allowed paths. Frozen constants, structs, export
+    signatures, `PROTOTYPES` and contract doc comments unchanged (only the authorized
+    "Contract status" notes removed). All 46 `unsafe`, `#[allow]`, `unwrap` and `expect`
+    sites in `crates/ffi` carry a one-line reason comment.
+  - Lead rerun in the worktree (`492dda1`): native `--all-targets` and wasm32 `--lib` Clippy
+    `-D warnings` exit 0; `cargo test --locked -p spacebench-ffi` 27 passed, 1 ignored
+    (`abi_table` 1/1, `contract` 26/26); `cargo test --release --locked -p spacebench-ffi
+    -- --ignored` 1 passed (`budget_oracle_matches_labels_on_tier_one`, 56.47 s); release
+    `libspacebench_dock_ffi.so` is 679,088 bytes (559,896 bytes after
+    `strip --strip-unneeded`, under 1 MB); `nm -D --defined-only` shows exactly the eleven
+    `sb_*` exports; highest `GLIBC_` version in `objdump -T` is `GLIBC_2.34`
+    (`pthread_key_create`, `pthread_key_delete`, `pthread_setspecific`); `ldd` links only
+    `libc.so.6` and `libgcc_s.so.1`; C11 `-Wall -Wextra -Werror` round-trip against the
+    header extracted from `crates/ffi/src/lib.rs` passed (`sizeof=(40,40,20)`,
+    `display_len=437`, `turn_ticks=60`); `python3 python/spacebench_ffi/selftest.py` passed
+    18 of 18 checks (six tiers seed 0 match pinned hashes, 4-thread flight passes, info
+    timing: Tier 1 seed 0 332 turns in 0.330 s = 1,006 turns/s through Python); 0 non-ASCII
+    bytes, 0 `todo!(` / `NotImplementedError`, 0 `__pycache__`, Python `ast.parse` OK.
+  - Not verified: `scripts/check.ps1` (no `pwsh`), Windows/macOS builds, peak RSS during the
+    65,536-handle test, and rustc 1.94.1 (verified on rustc 1.100.0).
+- **Gate on `main` after the merge (`6530c4b`, `sh scripts/check.sh` exit 0, log `/tmp/gate_main_3_4.log`):**
+  `PASS physics` (234 passed, 9 ignored: core 50, dock 51/1, export 25, ffi 27/1, labels 27/5,
+  text 54/2), `PASS clippy`, `PASS determinism`, `PASS dock_parity` (six pinned tier lines
+  equal to `e80ded7`), `PASS text_parity` (six tiers match native vs Wasm, 6/6 text-errors),
+  `PASS certification` 180/180.
+- Worktree `order-3-4` removed after the merge; branch `order/3.4` kept.
+
+### 2026-12-05T04:46Z Order 3.V (dispatched)
+
+- **Order 3.V (Blind conformance tests and cross-lab review).** Droid `pv-sol62-high`. Branch
+  `order/3.V`, worktree `/home/boxes/spacebench-wt/order-3-V`, order file
+  `/home/boxes/spacebench-handoff/order-3.V.md`. Base commit: the `main` commit that records
+  these lines.
+  - Allowed paths: new test files `crates/<crate>/tests/step3_*.rs` in `crates/dock`,
+    `crates/text`, `crates/labels`, `crates/export`, `crates/ffi`, and new files
+    `python/spacebench_ffi/step3_*.py`. Nothing else. No source, existing test, script or
+    manifest edit.
+  - Intent: independent cross-lab conformance test suite written strictly from the frozen
+    contract docs (blind to builder tests, `selftest.py`, `#[cfg(test)]`, and `ORDERS.md`
+    receipts after 3.0), plus source review for information leaks, `unsafe` soundness,
+    determinism, stubs, and undocumented behavior.
+  - Checks: `cargo clippy --workspace --all-targets --locked -- -D warnings`,
+    `cargo test --locked --workspace`, `cargo test --release --locked --workspace -- --ignored`,
+    release `libspacebench_dock_ffi.so` + `python/spacebench_ffi/step3_conformance.py`, and
+    `sh scripts/check.sh`.
+  - Expected result: every contract-conformance test passes or stays failing in the commit as
+    a numbered finding; no source fixes in this order.
+  - Told: `AGENTS.md`, `/home/boxes/spacebench-handoff/order-3.x-rules.md`,
+    `/home/boxes/spacebench-handoff/order-3.0-contract.md`, and
+    `/home/boxes/spacebench-handoff/order-3.V.md`. Not told: what the Python host is for.
