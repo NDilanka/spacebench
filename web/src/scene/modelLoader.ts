@@ -32,6 +32,7 @@ function configurePbrHierarchy(root: THREE.Object3D): void {
           // Real LEO high-contrast lighting: keep IBL low (0.35) so shadowed faces drop cleanly
           // while brushed aluminum Whipple plates & copper-bronze SAWs catch crisp grazing highlights.
           mat.envMapIntensity = 0.35;
+          mat.userData.baseEnvMapIntensity = 0.35;
           if (mat.aoMap) {
             mat.aoMapIntensity = 0.85;
           }

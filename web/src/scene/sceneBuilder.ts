@@ -146,6 +146,7 @@ export interface SpaceSceneRig {
   corridorMat: THREE.ShaderMaterial;
   corridorWire: THREE.LineSegments;
   corridorWireMat: THREE.LineBasicMaterial;
+  axisLine: THREE.Line;
   holdGates: HoldGateRig[];
   axesGroup: THREE.Group;
   velArrow: THREE.ArrowHelper;
@@ -155,6 +156,10 @@ export interface SpaceSceneRig {
   trailActiveColors: Float32Array;
   keepOutGroup: THREE.Group;
   hullSphere: THREE.Mesh;
+  idaFloodLight: THREE.SpotLight;
+  dragonFloodLight: THREE.SpotLight;
+  dracoPlumeLight: THREE.PointLight;
+  setIblScale: (scale: number) => void;
   attachGlbModels: (clones: ClonedSpacecraftAssets) => void;
   dispose: () => void;
 }
@@ -584,6 +589,53 @@ export function buildSpaceScene(scene: THREE.Scene, brief: WasmBrief, flight: Si
   );
   scene.add(velArrow);
 
+  // ---------- REAL SPACECRAFT LIGHT SOURCES FOR ORBITAL NIGHT (ZERO FAKE AMBIENT FILL, ZERO GREEN ISS LIGHTS) ----------
+  // 1. ISS IDA-2 passive docking ring floodlights illuminating the immediate -X capture zone
+  const idaFloodLight = new THREE.SpotLight(0xeaf3ff, 0, 11, Math.PI * 0.24, 0.84, 2.0);
+  idaFloodLight.position.set(ringPos.x - 0.12, 0.22, 0);
+  const idaFloodTarget = new THREE.Object3D();
+  idaFloodTarget.position.set(ringPos.x - 10, 0, 0);
+  targetGroup.add(idaFloodLight);
+  targetGroup.add(idaFloodTarget);
+  idaFloodLight.target = idaFloodTarget;
+
+  // 2. Crew Dragon forward IDSS approach floodlights illuminating +X onto IDA-2 / PMA-2
+  const dragonFloodLight = new THREE.SpotLight(0xf2f6ff, 0, 13, Math.PI * 0.21, 0.85, 2.0);
+  dragonFloodLight.position.set(4.12, 0.16, 0);
+  const dragonFloodTarget = new THREE.Object3D();
+  dragonFloodTarget.position.set(15, 0, 0);
+  chaserGroup.add(dragonFloodLight);
+  chaserGroup.add(dragonFloodTarget);
+  dragonFloodLight.target = dragonFloodTarget;
+
+  // 3. Transient Draco RCS ignition flash spill (iss073e0814070 warm-ivory core illuminating Dragon hull in night)
+  const dracoPlumeLight = new THREE.PointLight(0xfff1dc, 0, 9, 2.0);
+  dracoPlumeLight.position.set(3.2, 0.6, 0.6);
+  chaserGroup.add(dracoPlumeLight);
+
+  let currentIblScale = 1.0;
+  const applyIblToRoot = (root: THREE.Object3D | null, scale: number) => {
+    if (!root) return;
+    root.traverse((obj) => {
+      if ((obj as THREE.Mesh).isMesh) {
+        const mesh = obj as THREE.Mesh;
+        const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+        for (const mat of mats) {
+          if (mat instanceof THREE.MeshStandardMaterial || mat instanceof THREE.MeshPhysicalMaterial) {
+            const base = typeof mat.userData.baseEnvMapIntensity === 'number' ? mat.userData.baseEnvMapIntensity : 0.35;
+            mat.envMapIntensity = base * scale;
+          }
+        }
+      }
+    });
+  };
+  const setIblScale = (scale: number) => {
+    if (Math.abs(scale - currentIblScale) < 0.005) return;
+    currentIblScale = scale;
+    applyIblToRoot(attachedIss, scale);
+    applyIblToRoot(attachedDragon, scale);
+  };
+
   const attachGlbModels = (clones: ClonedSpacecraftAssets) => {
     if (disposed) return;
 
@@ -603,6 +655,8 @@ export function buildSpaceScene(scene: THREE.Scene, brief: WasmBrief, flight: Si
     attachedDragon = clones.dragon;
     targetGroup.add(attachedIss);
     chaserGroup.add(attachedDragon);
+    applyIblToRoot(attachedIss, currentIblScale);
+    applyIblToRoot(attachedDragon, currentIblScale);
 
     // Re-anchor all 16 live plasma RCS plumes directly to THRUSTER_00..THRUSTER_15 niobium nozzle lips
     for (let j = 0; j < plumes.length && j < brief.thrusters.length; j++) {
@@ -626,6 +680,7 @@ export function buildSpaceScene(scene: THREE.Scene, brief: WasmBrief, flight: Si
     corridorMat,
     corridorWire,
     corridorWireMat,
+    axisLine,
     holdGates,
     axesGroup,
     velArrow,
@@ -635,6 +690,10 @@ export function buildSpaceScene(scene: THREE.Scene, brief: WasmBrief, flight: Si
     trailActiveColors: activeColors,
     keepOutGroup,
     hullSphere,
+    idaFloodLight,
+    dragonFloodLight,
+    dracoPlumeLight,
+    setIblScale,
     attachGlbModels,
     dispose: () => {
       disposed = true;

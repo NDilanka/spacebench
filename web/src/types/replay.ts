@@ -208,6 +208,7 @@ export interface SimulatedFlight {
 }
 
 export type CameraPreset = 'chase' | 'boresight' | 'corridor' | 'orbit';
+export type CameraOpticsMode = 'clean' | 'broadcast' | 'optical_boresight';
 export type CompareSyncMode = 'time' | 'turn';
 
 export interface InterpolatedSample {

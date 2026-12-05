@@ -1,6 +1,7 @@
 import React from 'react';
 import { Columns2, Eye, ShieldCheck, Square, Upload } from 'lucide-react';
-import type { ComparisonPreset, ManifestReplayEntry, SimulatedFlight } from '../types/replay';
+import type { CameraOpticsMode, ComparisonPreset, ManifestReplayEntry, SimulatedFlight } from '../types/replay';
+import type { OrbitalPhaseMode } from '../scene/orbitalLighting';
 
 interface TopBarProps {
   mode: 'single' | 'compare';
@@ -13,6 +14,12 @@ interface TopBarProps {
   rightReplayId: string;
   onSelectLeft: (id: string) => void;
   onSelectRight: (id: string) => void;
+  orbitalPhase: OrbitalPhaseMode;
+  onOrbitalPhaseChange: (phase: OrbitalPhaseMode) => void;
+  cameraOpticsMode: CameraOpticsMode;
+  onCameraOpticsModeChange: (mode: CameraOpticsMode) => void;
+  showBroadcastHud: boolean;
+  onToggleBroadcastHud: () => void;
   showCorridor: boolean;
   onToggleCorridor: () => void;
   showVectors: boolean;
@@ -33,6 +40,12 @@ export const TopBar: React.FC<TopBarProps> = ({
   rightReplayId,
   onSelectLeft,
   onSelectRight,
+  orbitalPhase,
+  onOrbitalPhaseChange,
+  cameraOpticsMode,
+  onCameraOpticsModeChange,
+  showBroadcastHud,
+  onToggleBroadcastHud,
   showCorridor,
   onToggleCorridor,
   showVectors,
@@ -143,6 +156,43 @@ export const TopBar: React.FC<TopBarProps> = ({
       </div>
 
       <div className="topbar-right">
+        <select
+          className="sb-select"
+          aria-label="Orbital Lighting Phase"
+          title="Simulation-Time LVLH Orbital Lighting (n = 0.0646°/s)"
+          value={orbitalPhase}
+          onChange={(e) => onOrbitalPhaseChange(e.target.value as OrbitalPhaseMode)}
+          style={{ width: 98, minWidth: 88 }}
+        >
+          <option value="auto">Auto Orbit</option>
+          <option value="day">Daylight</option>
+          <option value="terminator">Terminator</option>
+          <option value="night">Orbital Night</option>
+        </select>
+        <select
+          className="sb-select"
+          aria-label="Camera Optics Mode"
+          title="Physically Based EV100 Camera & Downlink Optics Mode"
+          value={cameraOpticsMode}
+          onChange={(e) => onCameraOpticsModeChange(e.target.value as CameraOpticsMode)}
+          style={{ width: 96, minWidth: 86 }}
+        >
+          <option value="clean">Clean</option>
+          <option value="broadcast">Broadcast</option>
+          <option value="optical_boresight">Boresight Opt</option>
+        </select>
+        <button
+          type="button"
+          className="sb-btn"
+          onClick={onToggleBroadcastHud}
+          title="Toggle SpaceBench Broadcast Telemetry HUD"
+          style={{
+            borderColor: showBroadcastHud ? 'var(--sb-orange-300)' : undefined,
+            color: showBroadcastHud ? 'var(--sb-orange-300)' : 'var(--sb-fg-2)',
+          }}
+        >
+          HUD
+        </button>
         <button
           type="button"
           className="sb-btn"

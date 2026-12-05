@@ -136,6 +136,7 @@ export function loadNasaEarthTextures(): Promise<EarthTextures> {
 export interface EarthHorizonHandle {
   group: THREE.Group;
   ready: Promise<void>;
+  updateSun: (sunDirWorld: THREE.Vector3, earthTrackRad: number, phaseOffsetRad: number) => void;
   dispose: () => void;
 }
 
@@ -254,18 +255,29 @@ export function buildOrbitalEarthHorizon(sunDirection: THREE.Vector3): EarthHori
         float ndoth = clamp(dot(N, H), 1e-4, 1.0);
         float oceanSpec = pow(ndoth, 64.0) * oceanMask * (1.0 - cloudAlpha) * 0.58;
 
-        // Lit day hemisphere + faint night city lights beyond the terminator
-        vec3 litEarth = surface * (0.012 + 1.04 * day) + vec3(0.84, 0.92, 1.0) * oceanSpec * day;
-        litEarth += nightCol * (1.0 - day) * (1.0 - cloudAlpha * 0.65) * 0.45;
+        // Subtle warm Rayleigh sunset tint right across Earth's terminator zone
+        float twilight = exp(-pow((ndotl + 0.02) * 7.5, 2.0));
+        vec3 dayTint = mix(vec3(1.0), vec3(1.18, 0.78, 0.52), twilight * 0.68);
 
-        // Razor-thin electric-blue Fresnel Rayleigh atmospheric limb (#2A75B1 -> #5C8CDB, pow 4.2)
+        // Lit day hemisphere + authentic NASA night city lights on pitch-black night Earth
+        vec3 litEarth = surface * dayTint * (0.00015 + 1.08 * day) + vec3(0.88, 0.93, 1.0) * oceanSpec * day;
+        float nightMask = smoothstep(0.06, -0.18, ndotl);
+        litEarth += nightCol * nightMask * (1.0 - cloudAlpha * 0.58) * 0.16;
+
+        // Razor-thin Rayleigh atmospheric limb (#2A75B1 -> #5C8CDB in day, warm amber at terminator, razor-thin airglow in night)
         float oneMinusV = clamp(1.0 - ndotv, 1e-4, 1.0);
-        float fresnel = pow(oneMinusV, 4.2);
-        vec3 atmoDeep = vec3(0.145, 0.439, 0.745);   // deep Rayleigh cobalt
-        vec3 atmoBright = vec3(0.380, 0.625, 0.955); // electric-blue horizon limb
-        vec3 limbCol = mix(atmoDeep, atmoBright, pow(oneMinusV, 6.5));
+        float fresnel = pow(oneMinusV, 4.4);
+        float nightAirglowBand = pow(oneMinusV, 11.0);
+        vec3 atmoDeep = vec3(0.145, 0.439, 0.745);
+        vec3 atmoBright = vec3(0.380, 0.625, 0.955);
+        vec3 atmoSunset = vec3(0.95, 0.46, 0.16);
+        vec3 atmoAirglow = vec3(0.14, 0.26, 0.18); // faint real ISS green-amber 95 km airglow thread in deep night
+        vec3 limbDay = mix(atmoDeep, atmoBright, pow(oneMinusV, 6.5));
+        vec3 limbCol = mix(limbDay, atmoSunset, twilight * 0.80);
+        vec3 finalLimb = limbCol * (1.18 * day + 0.52 * twilight);
+        float limbMix = clamp(fresnel * 1.15 * clamp(day + twilight, 0.0, 1.0), 0.0, 0.95);
 
-        vec3 finalCol = mix(litEarth, limbCol * (0.14 + 1.18 * day), clamp(fresnel * 1.18, 0.0, 0.96));
+        vec3 finalCol = mix(litEarth, finalLimb, limbMix) + atmoAirglow * nightAirglowBand * nightMask * 0.018;
         gl_FragColor = vec4(clamp(finalCol, 0.0, 4.0), 1.0);
       }
     `,
@@ -307,9 +319,15 @@ export function buildOrbitalEarthHorizon(sunDirection: THREE.Vector3): EarthHori
       void main() {
         float grazing = clamp(1.0 - abs(dot(normalize(vNormalWorld), normalize(vViewDir))), 1e-4, 1.0);
         float rim = pow(grazing, 7.5);
-        float day = smoothstep(-0.25, 0.35, dot(normalize(vNormalWorld), normalize(uSunDir)));
-        vec3 col = mix(vec3(0.145, 0.459, 0.785), vec3(0.420, 0.690, 1.0), pow(grazing, 2.2));
-        gl_FragColor = vec4(clamp(col * rim * (0.10 + 1.15 * day), 0.0, 2.2), clamp(rim * 0.85, 0.0, 1.0));
+        float ndotl = dot(normalize(vNormalWorld), normalize(uSunDir));
+        float day = smoothstep(-0.22, 0.32, ndotl);
+        float twilight = exp(-pow((ndotl + 0.03) * 6.5, 2.0));
+        float nightMask = smoothstep(0.05, -0.22, ndotl);
+        vec3 colDay = mix(vec3(0.145, 0.459, 0.785), vec3(0.420, 0.690, 1.0), pow(grazing, 2.2));
+        vec3 colSunset = vec3(0.96, 0.46, 0.16);
+        vec3 col = mix(colDay, colSunset, twilight * 0.78);
+        vec3 glow = col * rim * (1.15 * day + 0.72 * twilight) + vec3(0.14, 0.26, 0.18) * pow(grazing, 11.0) * nightMask * 0.016;
+        gl_FragColor = vec4(clamp(glow, 0.0, 2.4), clamp(rim * (0.78 * max(day, twilight) + 0.04 * nightMask), 0.0, 1.0));
       }
     `,
   });
@@ -335,9 +353,24 @@ export function buildOrbitalEarthHorizon(sunDirection: THREE.Vector3): EarthHori
       console.warn('NASA 4K Earth texture load fallback:', err);
     });
 
+  const baseEarthEuler = new THREE.Euler(0.38, -2.05, 0.14);
+  const baseQuat = new THREE.Quaternion().setFromEuler(baseEarthEuler);
+  const trackAxis = new THREE.Vector3(0, 0, 1);
+  const trackQuat = new THREE.Quaternion();
+
+  const updateSun = (sunDirWorld: THREE.Vector3, earthTrackRad: number, phaseOffsetRad: number) => {
+    earthMat.uniforms.uSunDir.value.copy(sunDirWorld).normalize();
+    haloMat.uniforms.uSunDir.value.copy(sunDirWorld).normalize();
+    // Rotate Earth around orbit normal (+Z) at exact LVLH mean motion n = 0.0646 deg/s
+    // (ground moves opposite +X V-bar velocity, i.e. positive rotation around +Z puts +Y moving toward -X!)
+    trackQuat.setFromAxisAngle(trackAxis, earthTrackRad + phaseOffsetRad * 0.35);
+    earthMesh.quaternion.copy(trackQuat).multiply(baseQuat);
+  };
+
   return {
     group,
     ready,
+    updateSun,
     dispose: () => {
       disposed = true;
       earthGeo.dispose();

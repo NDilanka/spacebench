@@ -5,9 +5,17 @@ import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
-import type { CameraPreset, InterpolatedSample, SimulatedFlight } from '../types/replay';
+import type { CameraOpticsMode, CameraPreset, InterpolatedSample, SimulatedFlight } from '../types/replay';
 import { cloneSpacecraftAssets, loadSpacecraftAssets } from './modelLoader';
+import {
+  computeTargetEv100,
+  createBroadcastDownlinkPass,
+  createOrbitalSensorPass,
+  ev100ToSceneExposure,
+  NASA_DAY_EV100,
+} from './orbitalCameraPass';
 import { buildOrbitalEarthHorizon, buildOrbitalEnvironment } from './orbitalEnv';
+import { computeOrbitalLighting, type OrbitalLightingState, type OrbitalPhaseMode } from './orbitalLighting';
 import { buildSpaceScene, physToThree, quatPhysToThree, type SpaceSceneRig } from './sceneBuilder';
 
 export interface OrbitSyncState {
@@ -20,6 +28,10 @@ interface DockViewportProps {
   flight: SimulatedFlight | null;
   sample: InterpolatedSample | null;
   cameraPreset: CameraPreset;
+  orbitalPhase?: OrbitalPhaseMode;
+  cameraOpticsMode?: CameraOpticsMode;
+  showBroadcastHud?: boolean;
+  betaDeg?: number;
   showVectors: boolean;
   showCorridor: boolean;
   isPlaying: boolean;
@@ -45,6 +57,10 @@ export const DockViewport: React.FC<DockViewportProps> = ({
   flight,
   sample,
   cameraPreset,
+  orbitalPhase = 'auto',
+  cameraOpticsMode = 'clean',
+  showBroadcastHud = false,
+  betaDeg = 28,
   showVectors,
   showCorridor,
   isPlaying,
@@ -65,6 +81,9 @@ export const DockViewport: React.FC<DockViewportProps> = ({
   const rigRef = useRef<SpaceSceneRig | null>(null);
   const sampleRef = useRef<InterpolatedSample | null>(sample);
   const presetRef = useRef<CameraPreset>(cameraPreset);
+  const orbitalPhaseRef = useRef<OrbitalPhaseMode>(orbitalPhase);
+  const opticsModeRef = useRef<CameraOpticsMode>(cameraOpticsMode);
+  const betaDegRef = useRef<number>(betaDeg);
   const showVectorsRef = useRef(showVectors);
   const showCorridorRef = useRef(showCorridor);
   const isPlayingRef = useRef(isPlaying);
@@ -76,6 +95,9 @@ export const DockViewport: React.FC<DockViewportProps> = ({
 
   sampleRef.current = sample;
   presetRef.current = cameraPreset;
+  orbitalPhaseRef.current = orbitalPhase;
+  opticsModeRef.current = cameraOpticsMode;
+  betaDegRef.current = betaDeg;
   showVectorsRef.current = showVectors;
   showCorridorRef.current = showCorridor;
   isPlayingRef.current = isPlaying;
@@ -119,13 +141,14 @@ export const DockViewport: React.FC<DockViewportProps> = ({
     renderer.setSize(width, height);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.AgXToneMapping ?? THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.02;
+    // Physical EV100 exposure gain is applied in linear light inside OrbitalSensorPreTonemapPass before AgX OutputPass
+    renderer.toneMappingExposure = 1.0;
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     container.appendChild(renderer.domElement);
     rendererRef.current = renderer;
 
-    // HDR 16-bit EffectComposer + subtle NASA camera halation (UnrealBloomPass) + AgX OutputPass
+    // HDR 16-bit EffectComposer: RenderPass -> UnrealBloomPass -> V4 Linear Sensor Pass -> AgX OutputPass -> V5 Broadcast Downlink Pass
     const composer = new EffectComposer(renderer);
     composer.setPixelRatio(dpr);
     composer.setSize(width, height);
@@ -133,9 +156,9 @@ export const DockViewport: React.FC<DockViewportProps> = ({
     const renderPass = new RenderPass(scene, camera);
     const bloomPass = new UnrealBloomPass(
       new THREE.Vector2(width * dpr, height * dpr),
-      0.25, // subtle real NASA lens halation strength
-      0.48, // soft photographic bloom radius
-      1.06, // high threshold: only >1.0 HDR sun glints, nav LEDs, floodlights, and Draco cores bloom
+      0.26, // subtle real NASA lens halation strength
+      0.50, // soft photographic bloom radius
+      1.08, // high threshold: only >1.0 HDR sun glints, nav LEDs, floodlights, and Draco cores bloom
     );
     // Guard against any non-finite HalfFloat pixel poisoning the 5-level Gaussian bloom pyramid
     bloomPass.materialHighPassFilter.fragmentShader = bloomPass.materialHighPassFilter.fragmentShader.replace(
@@ -146,11 +169,19 @@ export const DockViewport: React.FC<DockViewportProps> = ({
     );
     bloomPass.materialHighPassFilter.needsUpdate = true;
 
+    const sensorPass = createOrbitalSensorPass();
+    sensorPass.uniforms.uResolution.value.set(width * dpr, height * dpr);
+
     const outputPass = new OutputPass();
+
+    const broadcastPass = createBroadcastDownlinkPass();
+    broadcastPass.uniforms.uResolution.value.set(width * dpr, height * dpr);
 
     composer.addPass(renderPass);
     composer.addPass(bloomPass);
+    composer.addPass(sensorPass);
     composer.addPass(outputPass);
+    composer.addPass(broadcastPass);
 
     // Real LEO Lighting Rig (blender-assets-report-v2.md Section 4):
     // Unfiltered AM0 Key Sun (5778 K) angled overhead-port-forward to rake IDA-2/Dragon & gleam off bronze SAWs
@@ -212,6 +243,8 @@ export const DockViewport: React.FC<DockViewportProps> = ({
       camera.updateProjectionMatrix();
       renderer.setSize(w, h);
       composer.setSize(w, h);
+      sensorPass.uniforms.uResolution.value.set(w * dpr, h * dpr);
+      broadcastPass.uniforms.uResolution.value.set(w * dpr, h * dpr);
     });
     resizeObs.observe(container);
 
@@ -225,6 +258,10 @@ export const DockViewport: React.FC<DockViewportProps> = ({
     const tmpLook = new THREE.Vector3();
     const tmpVel = new THREE.Vector3();
     const tmpShadowCenter = new THREE.Vector3();
+    const tmpSunWorld = new THREE.Vector3();
+    const tmpPlumeCentroid = new THREE.Vector3();
+    const orbitalState: OrbitalLightingState = computeOrbitalLighting(0, orbitalPhaseRef.current, betaDegRef.current);
+    let currentEv100 = NASA_DAY_EV100;
     let lastShadowHalfExtent = 18;
 
     let animId = 0;
@@ -244,9 +281,32 @@ export const DockViewport: React.FC<DockViewportProps> = ({
         rig.chaserGroup.position.copy(tmpChaserPos);
         rig.chaserGroup.quaternion.copy(tmpChaserQuat);
 
+        // V3: Simulation-time-driven LVLH orbital lighting cycle (n = 0.0646 deg/s, exact eclipse + terminator + night)
+        const phaseMode = orbitalPhaseRef.current;
+        computeOrbitalLighting(cur.simTimeS, phaseMode, betaDegRef.current, orbitalState);
+        // Transform LVLH sun direction into world frame aligned with station docking frame
+        tmpSunWorld.copy(orbitalState.sunDir).applyQuaternion(tmpTargetQuat).normalize();
+
+        // Direct AM0 sun calibrated for physical EV100=14.34 highlight clipping (~0.5% clipped white faces)
+        const sunBaseIntensity = 6.65;
+        sun.intensity = sunBaseIntensity * orbitalState.sunTransmittance;
+        sun.color.copy(orbitalState.sunColor);
+        sun.castShadow = orbitalState.sunTransmittance > 0.02;
+
+        // Nadir cerulean Earthshine scales with sub-satellite solar elevation (0.0 in deep eclipse night!)
+        earthshineHemi.intensity = 0.34 * orbitalState.earthshineFactor;
+        earthshineHemi.groundColor.copy(orbitalState.earthshineColor);
+        // Zero out PMREM IBL completely in deep eclipse night (ZERO fake ambient fill!)
+        scene.environment = orbitalState.iblScale > 0.01 ? orbitalEnv.texture : null;
+        scene.environmentIntensity = orbitalState.iblScale;
+        rig.setIblScale(orbitalState.iblScale);
+
         // Keep curved 4K NASA Earth nadir below approach plane (R=6000m, offset 6350m -> 350m corridor clearance)
+        // and rotate Earth at exact LVLH mean motion n = 0.0646 deg/s
         tmpUp.set(0, 1, 0).applyQuaternion(tmpTargetQuat);
         earthHorizon.group.position.copy(tmpTargetPos).addScaledVector(tmpUp, -6350);
+        const phaseOffsetRad = THREE.MathUtils.degToRad(orbitalState.orbitalAnomalyDeg);
+        earthHorizon.updateSun(tmpSunWorld, orbitalState.earthTrackRad, phaseOffsetRad);
 
         // Track tight AM0 sun shadow frustum around Dragon + IDA-2 / Harmony docking zone
         const range = Math.max(0.5, cur.frame.ring.range_m);
@@ -273,14 +333,63 @@ export const DockViewport: React.FC<DockViewportProps> = ({
           }
         }
         sun.target.position.copy(tmpShadowCenter);
-        sun.position.copy(tmpShadowCenter).addScaledVector(sunDir, 140);
+        sun.position.copy(tmpShadowCenter).addScaledVector(tmpSunWorld, 140);
         sun.target.updateMatrixWorld();
 
-        // Update corridor & keep-out visibility + color by margin/breach
+        // Real spacecraft docking floodlights (tight inverse-square LEDs: crisp local illumination in Orbital Night, zero bloom washout)
+        const nightBoost = 1.0 - orbitalState.sunTransmittance;
+        const closeDim = 0.35 + 0.65 * Math.min(1, range / 10);
+        rig.idaFloodLight.intensity = 0.16 + 0.58 * nightBoost * closeDim;
+        rig.dragonFloodLight.intensity = 0.20 + 0.72 * nightBoost * closeDim;
+        // Scale bloom strength gently in night so post-bloom EV gain never creates milky fog around floodlights
+        bloomPass.strength = 0.25 * (0.28 + 0.72 * orbitalState.sunTransmittance);
+
+        // V4: Physically based EV100 damped auto-exposure + Brooks et al. (2019) linear heteroscedastic CMOS noise + Optical Lens MTF
+        const optMode = opticsModeRef.current;
+        const targetEv = computeTargetEv100(orbitalState.sunTransmittance, orbitalState.earthshineFactor, optMode, range);
+        // Damped auto-exposure when playing; snaps immediately when scrubbed/paused for deterministic capture
+        if (isPlayingRef.current) {
+          currentEv100 += (targetEv - currentEv100) * 0.08;
+        } else {
+          currentEv100 = targetEv;
+        }
+        const isoGainFactor = Math.pow(2, Math.max(0, NASA_DAY_EV100 - currentEv100));
+        sensorPass.uniforms.uExposureGain.value = ev100ToSceneExposure(currentEv100);
+        // Deterministic frame-index seed from replay tick (zero wall-clock nondeterminism when paused!)
+        sensorPass.uniforms.uFrameSeed.value = (cur.tickApprox % 997) + 1.0;
+
+        if (optMode === 'broadcast') {
+          sensorPass.uniforms.uMtfBlurPx.value = 1.42;
+          sensorPass.uniforms.uShotNoiseA.value = 6.8e-5 * Math.min(4.0, isoGainFactor);
+          sensorPass.uniforms.uReadNoiseB.value = 1.6e-6 * Math.min(5.0, isoGainFactor);
+          sensorPass.uniforms.uVignetteStrength.value = 0.14;
+          sensorPass.uniforms.uCaStrength.value = 0.0007;
+          broadcastPass.uniforms.uEnabled.value = 1.0;
+        } else if (optMode === 'optical_boresight') {
+          sensorPass.uniforms.uMtfBlurPx.value = 1.28;
+          sensorPass.uniforms.uShotNoiseA.value = 5.8e-5 * Math.min(4.0, isoGainFactor);
+          sensorPass.uniforms.uReadNoiseB.value = 1.5e-6 * Math.min(5.0, isoGainFactor);
+          sensorPass.uniforms.uVignetteStrength.value = 0.20;
+          sensorPass.uniforms.uCaStrength.value = 0.0008;
+          broadcastPass.uniforms.uEnabled.value = 0.0;
+        } else {
+          // 'clean': calibrated Nikon/ISS still camera optics (2-px OLPF/lens MTF + Brooks et al. linear CMOS noise)
+          sensorPass.uniforms.uMtfBlurPx.value = 1.24;
+          sensorPass.uniforms.uShotNoiseA.value = 5.6e-5 * Math.min(4.0, isoGainFactor);
+          sensorPass.uniforms.uReadNoiseB.value = 1.35e-6 * Math.min(5.0, isoGainFactor);
+          sensorPass.uniforms.uVignetteStrength.value = 0.07;
+          sensorPass.uniforms.uCaStrength.value = 0.0003;
+          broadcastPass.uniforms.uEnabled.value = 0.0;
+        }
+
+        // Update corridor, guide axis, trajectory trails & keep-out visibility cleanly
         const preset = presetRef.current;
         const isBoresight = preset === 'boresight';
         rig.corridorMesh.visible = showCorridorRef.current;
         rig.corridorWire.visible = showCorridorRef.current;
+        rig.axisLine.visible = showCorridorRef.current && !isBoresight;
+        rig.trailGhost.visible = showCorridorRef.current && !isBoresight;
+        rig.trailActive.visible = showCorridorRef.current && !isBoresight;
         rig.keepOutGroup.visible = showCorridorRef.current;
 
         const margin = cur.frame.display.corridor_margin_m;
@@ -308,22 +417,34 @@ export const DockViewport: React.FC<DockViewportProps> = ({
         const drawCount = Math.max(1, cur.turnIndex + 1);
         rig.trailActive.geometry.setDrawRange(0, drawCount);
 
-        // Update empirical vacuum Draco RCS plumes (warm throat flash + wispy slate vapor mist)
+        // Update empirical vacuum Draco RCS plumes (iss073e0814070 clipped ivory core + cool halo)
         const flicker = isPlayingRef.current ? 0.92 + 0.16 * Math.sin(nowMs * 0.05) : 1.0;
+        let activePlumeWeight = 0;
+        tmpPlumeCentroid.set(0, 0, 0);
+        const nightPlumeBoost = 1.0 + 0.45 * nightBoost;
         for (let j = 0; j < rig.plumes.length; j++) {
           const intensity = cur.thrusterActive[j] ?? 0;
           const p = rig.plumes[j];
           if (intensity > 0.01) {
             p.group.visible = true;
-            const lenScale = (0.72 + 0.68 * intensity) * flicker;
-            const radScale = 0.82 + 0.28 * intensity;
+            const lenScale = (0.72 + 0.68 * intensity) * flicker * nightPlumeBoost;
+            const radScale = (0.82 + 0.28 * intensity) * (1.0 + 0.15 * nightBoost);
             p.group.scale.set(radScale, lenScale, radScale);
-            p.innerMat.opacity = Math.min(0.95, 0.55 + 0.40 * intensity);
-            p.outerMat.opacity = Math.min(0.48, 0.22 + 0.26 * intensity);
-            p.flashMat.opacity = Math.min(1.0, 0.65 + 0.35 * intensity);
+            p.innerMat.opacity = Math.min(1.0, (0.55 + 0.40 * intensity) * nightPlumeBoost);
+            p.outerMat.opacity = Math.min(0.58, (0.22 + 0.26 * intensity) * nightPlumeBoost);
+            p.flashMat.opacity = Math.min(1.0, (0.65 + 0.35 * intensity) * nightPlumeBoost);
+            tmpPlumeCentroid.addScaledVector(p.group.position, intensity);
+            activePlumeWeight += intensity;
           } else {
             p.group.visible = false;
           }
+        }
+        if (activePlumeWeight > 0.01) {
+          tmpPlumeCentroid.divideScalar(activePlumeWeight);
+          rig.dracoPlumeLight.position.copy(tmpPlumeCentroid);
+          rig.dracoPlumeLight.intensity = (0.8 + 11.5 * nightBoost) * Math.min(1.6, activePlumeWeight) * flicker;
+        } else {
+          rig.dracoPlumeLight.intensity = 0;
         }
 
         // Update orientation axes and relative velocity vector (hidden in Boresight for clear COAS view)
@@ -409,6 +530,8 @@ export const DockViewport: React.FC<DockViewportProps> = ({
       rigRef.current?.dispose();
       rigRef.current = null;
       bloomPass.dispose();
+      sensorPass.dispose();
+      broadcastPass.dispose();
       composer.dispose();
       renderer.dispose();
       if (renderer.domElement.parentNode === container) {
@@ -449,6 +572,8 @@ export const DockViewport: React.FC<DockViewportProps> = ({
 
   const activeFrame = sample?.frame;
   const firingCount = sample ? sample.thrusterActive.filter((v) => v > 0.01).length : 0;
+  const hudOrbital = computeOrbitalLighting(sample?.simTimeS ?? 0, orbitalPhase, betaDeg);
+  const hudEv100 = computeTargetEv100(hudOrbital.sunTransmittance, hudOrbital.earthshineFactor, cameraOpticsMode, activeFrame?.ring.range_m ?? 50);
 
   return (
     <div
@@ -553,8 +678,91 @@ export const DockViewport: React.FC<DockViewportProps> = ({
         </svg>
       )}
 
+      {/* Mandatory Persistent SIMULATION Watermark (Bottom-Right, Zero NASA/SpaceX Logos) */}
+      <div
+        data-simulation-watermark="true"
+        style={{
+          position: 'absolute',
+          right: 10,
+          bottom: showBroadcastHud ? 76 : 10,
+          zIndex: 8,
+          pointerEvents: 'none',
+          display: 'flex',
+          alignItems: 'center',
+          gap: 6,
+          padding: '3px 8px',
+          background: 'rgba(6, 7, 10, 0.72)',
+          border: '1px solid rgba(172, 149, 255, 0.35)',
+          borderRadius: 4,
+        }}
+      >
+        <span className="sb-micro" style={{ color: '#E8E6F0', letterSpacing: '0.12em', fontWeight: 700 }}>
+          SIMULATION
+        </span>
+        <span className="sb-micro" style={{ color: 'var(--sb-fg-3)' }}>
+          {hudOrbital.regime} · EV{hudEv100.toFixed(1)}
+        </span>
+      </div>
+
+      {/* V6 Toggleable SpaceBench Broadcast Telemetry HUD (Zero NASA/SpaceX Logos) */}
+      {showBroadcastHud && activeFrame && (
+        <div
+          data-broadcast-hud="true"
+          style={{
+            position: 'absolute',
+            left: 10,
+            right: 10,
+            bottom: 10,
+            zIndex: 9,
+            pointerEvents: 'none',
+            display: 'grid',
+            gridTemplateColumns: '1.25fr 1fr 1.15fr 1.15fr 1fr',
+            gap: 8,
+            padding: '7px 12px',
+            background: 'rgba(6, 7, 10, 0.84)',
+            border: '1px solid rgba(172, 149, 255, 0.42)',
+            borderTop: '2px solid var(--sb-accent)',
+            borderRadius: 4,
+            backdropFilter: 'blur(4px)',
+          }}
+        >
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+            <span className="sb-micro" style={{ color: 'var(--sb-accent-text)', letterSpacing: '0.09em' }}>
+              SPACEBENCH · SIMULATION
+            </span>
+            <span className="sb-mono" style={{ fontSize: 11, color: 'var(--sb-fg)' }}>
+              {cameraOpticsMode.toUpperCase()} · {hudOrbital.regime}
+            </span>
+          </div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+            <span className="sb-micro" style={{ color: 'var(--sb-fg-3)' }}>RANGE / CLOSURE</span>
+            <span className="sb-mono" style={{ fontSize: 11.5, color: 'var(--sb-fg)' }}>
+              {activeFrame.ring.range_m.toFixed(2)}m · {activeFrame.ring.closing_m_s >= 0 ? '+' : ''}{activeFrame.ring.closing_m_s.toFixed(3)} m/s
+            </span>
+          </div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+            <span className="sb-micro" style={{ color: 'var(--sb-fg-3)' }}>ATT R/P/Y · RATES</span>
+            <span className="sb-mono" style={{ fontSize: 11, color: 'var(--sb-fg)' }}>
+              {activeFrame.ring.roll_deg.toFixed(1)}°/{activeFrame.ring.pitch_deg.toFixed(1)}°/{activeFrame.ring.yaw_deg.toFixed(1)}° · {Math.hypot(...activeFrame.ring.rel_rate_deg_s).toFixed(2)}°/s
+            </span>
+          </div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+            <span className="sb-micro" style={{ color: 'var(--sb-fg-3)' }}>ORBIT ν / SUN EL / EV100</span>
+            <span className="sb-mono" style={{ fontSize: 11, color: 'var(--sb-fg)' }}>
+              {hudOrbital.orbitalAnomalyDeg.toFixed(1)}° · {hudOrbital.sunElevationDeg >= 0 ? '+' : ''}{hudOrbital.sunElevationDeg.toFixed(1)}° · EV {hudEv100.toFixed(1)}
+            </span>
+          </div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 2, textAlign: 'right' }}>
+            <span className="sb-micro" style={{ color: 'var(--sb-fg-3)' }}>IMPULSE / WASM</span>
+            <span className="sb-mono" style={{ fontSize: 11, color: flight?.hashVerified ? 'var(--sb-mint)' : 'var(--sb-fg)' }}>
+              {Math.round(activeFrame.fuel.total_n_s).toLocaleString()} N·s · {flight?.hashVerified ? '5/5 VERIFIED' : 'SIM'}
+            </span>
+          </div>
+        </div>
+      )}
+
       {/* Bottom-Left Wasm Re-Sim Indicator */}
-      {flight && (
+      {flight && !showBroadcastHud && (
         <div className="viewport-overlay-bl">
           <div className="viewport-badge" style={{ padding: '3px 8px' }}>
             <span

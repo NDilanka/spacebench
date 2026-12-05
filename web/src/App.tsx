@@ -6,10 +6,12 @@ import { TimelineDock } from './components/TimelineDock';
 import { ComparisonStrip } from './components/ComparisonStrip';
 import { HashModal, LoadModal } from './components/LoadModal';
 import { DockViewport, type OrbitSyncState } from './scene/DockViewport';
+import type { OrbitalPhaseMode } from './scene/orbitalLighting';
 import { useWasmSimulation } from './sim/useWasmSimulation';
 import { sampleFlightAtTime, sampleFlightAtTurn } from './sim/interpolate';
 import { parseUploadedReplayText } from './sim/replayLoader';
 import type {
+  CameraOpticsMode,
   CameraPreset,
   CompareSyncMode,
   ComparisonPreset,
@@ -24,6 +26,10 @@ export const App: React.FC = () => {
   const [mode, setMode] = useState<'single' | 'compare'>('compare');
   const [syncMode, setSyncMode] = useState<CompareSyncMode>('time');
   const [cameraPreset, setCameraPreset] = useState<CameraPreset>('chase');
+  const [orbitalPhase, setOrbitalPhase] = useState<OrbitalPhaseMode>('auto');
+  const [cameraOpticsMode, setCameraOpticsMode] = useState<CameraOpticsMode>('clean');
+  const [showBroadcastHud, setShowBroadcastHud] = useState<boolean>(false);
+  const [betaDeg] = useState<number>(28);
   const [showCorridor, setShowCorridor] = useState(true);
   const [showVectors, setShowVectors] = useState(false);
 
@@ -356,6 +362,15 @@ export const App: React.FC = () => {
           setActivePresetId(null);
           setRightId(id);
         }}
+        orbitalPhase={orbitalPhase}
+        onOrbitalPhaseChange={setOrbitalPhase}
+        cameraOpticsMode={cameraOpticsMode}
+        onCameraOpticsModeChange={(m) => {
+          setCameraOpticsMode(m);
+          if (m === 'optical_boresight') setCameraPreset('boresight');
+        }}
+        showBroadcastHud={showBroadcastHud}
+        onToggleBroadcastHud={() => setShowBroadcastHud((v) => !v)}
         showCorridor={showCorridor}
         onToggleCorridor={() => setShowCorridor((v) => !v)}
         showVectors={showVectors}
@@ -388,6 +403,10 @@ export const App: React.FC = () => {
             flight={leftFlight}
             sample={leftSample}
             cameraPreset={cameraPreset}
+            orbitalPhase={orbitalPhase}
+            cameraOpticsMode={cameraOpticsMode}
+            showBroadcastHud={showBroadcastHud}
+            betaDeg={betaDeg}
             showVectors={showVectors}
             showCorridor={showCorridor}
             isPlaying={isPlaying}
