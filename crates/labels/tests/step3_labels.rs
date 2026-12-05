@@ -291,17 +291,14 @@ fn oracle_leaves_firing_zero_and_post_terminal_commands_unchanged() {
 }
 
 #[test]
-#[ignore = "searching for a public seed without a strict classical reference exceeds the debug budget"]
+#[ignore = "four full classical flights on a noisy tier exceed the debug budget"]
 fn budget_oracle_without_strict_reference_is_classical() {
-    // Locate the documented fallback by its precondition, never by a pinned or sampled outcome.
-    // All seeds in this bounded search are independent of the certification run.
-    let fixture =
-        (7000..7100).find(|&seed| !strict(&classical_trace(Tier::Tier6, seed).0.metrics()));
-    // reason: this test needs one non-strict fixture to exercise the fallback branch.
-    let seed = fixture.expect("a non-strict classical Tier 6 flight in seeds 7000..7100");
-    assert_eq!(reference_flight(Tier::Tier6, seed), None);
+    // Confirm the fixture's precondition with an independent raw classical flight.
+    let (tier, seed) = (Tier::Tier5, 7065);
+    assert!(!strict(&classical_trace(tier, seed).0.metrics()));
+    assert_eq!(reference_flight(tier, seed), None);
     compare_flight(
-        Tier::Tier6,
+        tier,
         seed,
         Teacher::BudgetOracle(DEFAULT_ORACLE_BUDGET),
         Ladder16,

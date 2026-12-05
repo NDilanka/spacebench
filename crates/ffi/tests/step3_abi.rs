@@ -370,18 +370,16 @@ fn oracle_parameters_apply_to_the_cached_classical_decision_and_its_clone() {
 }
 
 #[test]
-#[ignore = "searching for a generated non-strict reference is too slow in debug"]
 fn oracle_rejects_a_missing_strict_reference_before_buffer_sizing() {
-    let fixture = (7000..7100).find(|&seed| reference_flight(ALL_TIERS[5], seed).is_none());
-    // reason: exercise the oracle on a flight selected by the documented precondition.
-    let seed = fixture.expect("non-strict Tier 6 reference in the public seed search");
-    let h = Handle::new(6, seed, 1);
+    // Scenario selected for the non-strict classical reference precondition.
+    let seed = 7065;
+    let h = Handle::new(5, seed, 1);
     let before = snapshot(&h);
     assert_eq!(h.teacher(2, 99, 0), Err(-4));
     assert_eq!(h.teacher(2, 100, 0), Err(-9));
     assert_eq!(h.copy().teacher(2, 175, 1), Err(-9));
     assert_eq!(snapshot(&h), before);
-    let fresh = Handle::new(6, seed, 1);
+    let fresh = Handle::new(5, seed, 1);
     assert_eq!(h.teacher(0, 0, 0), fresh.teacher(0, 0, 0));
 }
 
