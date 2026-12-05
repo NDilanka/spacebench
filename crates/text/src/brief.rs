@@ -185,15 +185,20 @@ fn write_brief(brief: &PublicBrief, out: &mut dyn core::fmt::Write) -> core::fmt
     )
 }
 
-/// Writes the `frames` section: the sign convention and frame of each display quantity.
+/// Writes the `frames` section: one line per display line, in the order of the display, with the
+/// sign convention and frame of each quantity.
 fn write_frames(out: &mut dyn core::fmt::Write) -> core::fmt::Result {
     writeln!(out, "frames")?;
     writeln!(
         out,
+        "tick ticks: current simulation tick; meas_tick ticks: when the navigation measurements were taken, at most tick"
+    )?;
+    writeln!(
+        out,
         "range_m m: -d_ring_d[0], positive while the active ring is out along negative x_D"
     )?;
-    writeln!(out, "closing_m_s m/s: +u_ring_d[0], positive when closing")?;
     writeln!(out, "lateral_m y z m: [d_y, d_z] in docking frame D")?;
+    writeln!(out, "closing_m_s m/s: +u_ring_d[0], positive when closing")?;
     writeln!(
         out,
         "lateral_vel_m_s y z m/s: [u_y, u_z] in docking frame D"
@@ -212,13 +217,26 @@ fn write_frames(out: &mut dyn core::fmt::Write) -> core::fmt::Result {
     )?;
     writeln!(
         out,
-        "hill e_r e_n: measured Hill basis vectors in chaser body coordinates"
+        "hill e_r e_n: measured Hill basis vectors in chaser body coordinates; hill none when orbital dynamics are off"
     )?;
+    writeln!(out, "impulse_left_n_s N s: remaining impulse")?;
+    writeln!(
+        out,
+        "holds: settled flags for the 250m, 30m and 10m hold points, in that order"
+    )?;
+    writeln!(out, "zone: current approach zone")?;
     writeln!(
         out,
         "corridor_margin_m m: margin from the approach corridor, from the measured position"
     )?;
-    writeln!(out, "impulse_left_n_s N s: remaining impulse")?;
+    writeln!(
+        out,
+        "last_turn ticks: ticks run in the previous turn; ended: the interrupt that ended it"
+    )?;
+    writeln!(
+        out,
+        "alarm on|off: debounced actuator-response mismatch alarm; it never names a jet"
+    )?;
     writeln!(
         out,
         "origin: D has its origin at the passive ring; at nominal alignment (x_D, y_D, z_D) is (+T, +N, +R)"
@@ -254,12 +272,12 @@ fn write_thrusters(brief: &PublicBrief, out: &mut dyn core::fmt::Write) -> core:
     Ok(())
 }
 
-/// Writes the `legend` section: one line that names the allowed words of the display.
+/// Writes the `legend` section: one line that names each display line and its allowed values.
 fn write_legend(out: &mut dyn core::fmt::Write) -> core::fmt::Result {
     writeln!(out, "legend")?;
     writeln!(
         out,
-        "zone outer_approach|keep_out_corridor|near_field|terminal; holds done|open; alarm on|off; interrupt completed|hold_acquired_250m|hold_acquired_30m|hold_acquired_10m|zone_changed_<zone>|actuator_alarm|low_impulse|docked|failed_contact_out_of_limits|failed_hull_collision|failed_corridor_breach|failed_fuel_exhausted|failed_timeout"
+        "<u> unsigned integer; <s> signed number; tick <u> meas_tick <u> idealised yes|no nav valid|invalid; range_m <s>; lateral_m y <s> z <s>; closing_m_s <s>; lateral_vel_m_s y <s> z <s>; attitude_deg roll <s> pitch <s> yaw <s>; rel_rate_deg_s x <s> y <s> z <s>; gyro_deg_s x <s> y <s> z <s>; hill none|e_r <s> <s> <s> e_n <s> <s> <s>; impulse_left_n_s <s>; holds 250m done|open 30m done|open 10m done|open; zone outer_approach|keep_out_corridor|near_field|terminal; corridor_margin_m <s>; last_turn ticks <u> ended <interrupt>; alarm on|off; interrupt completed|hold_acquired_250m|hold_acquired_30m|hold_acquired_10m|zone_changed_<zone>|actuator_alarm|low_impulse|docked|failed_contact_out_of_limits|failed_hull_collision|failed_corridor_breach|failed_fuel_exhausted|failed_timeout"
     )
 }
 

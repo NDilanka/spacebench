@@ -43,18 +43,23 @@ const BRIEF_PREFIXES: &[&str] = &[
     "display_precision ",
 ];
 
-/// The start of each line of the `frames` section, in order.
+/// The start of each line of the `frames` section, in order: one per display line, then `origin`.
 const FRAME_PREFIXES: &[&str] = &[
+    "tick ticks:",
     "range_m m:",
-    "closing_m_s m/s:",
     "lateral_m y z m:",
+    "closing_m_s m/s:",
     "lateral_vel_m_s y z m/s:",
     "attitude_deg roll pitch yaw deg:",
     "rel_rate_deg_s x y z deg/s:",
     "gyro_deg_s x y z deg/s:",
     "hill e_r e_n:",
-    "corridor_margin_m m:",
     "impulse_left_n_s N s:",
+    "holds:",
+    "zone:",
+    "corridor_margin_m m:",
+    "last_turn ticks:",
+    "alarm on|off:",
     "origin:",
 ];
 
@@ -210,7 +215,7 @@ fn every_tier_text_is_ascii_with_a_newline_on_every_line() {
                 "{tier:?} {name}: the text does not end with a newline"
             );
             let lines = lines_of(&text);
-            assert_eq!(lines.len(), 71, "{tier:?} {name}: the layout has 71 lines");
+            assert_eq!(lines.len(), 76, "{tier:?} {name}: the layout has 76 lines");
             for line in &lines {
                 assert!(
                     !line.starts_with(' ') && !line.ends_with(' '),
@@ -230,10 +235,10 @@ fn the_sections_come_in_the_fixed_order_and_sizes() {
     assert_eq!(lines[0], version.as_str());
     assert_eq!(header_at(&lines, "brief"), 1, "brief header");
     assert_eq!(header_at(&lines, "frames"), 31, "frames header");
-    assert_eq!(header_at(&lines, "thrusters"), 43, "thrusters header");
-    assert_eq!(header_at(&lines, "legend"), 60, "legend header");
-    assert_eq!(header_at(&lines, "action"), 62, "action header");
-    assert_eq!(lines.len(), 71, "total lines");
+    assert_eq!(header_at(&lines, "thrusters"), 48, "thrusters header");
+    assert_eq!(header_at(&lines, "legend"), 65, "legend header");
+    assert_eq!(header_at(&lines, "action"), 67, "action header");
+    assert_eq!(lines.len(), 76, "total lines");
 }
 
 #[test]
@@ -552,7 +557,7 @@ fn the_action_section_states_the_total_cap_and_the_ticks_encoding() {
         let rendered_lines = render(&brief, ActionEncoding::Ticks);
         let lines = lines_of(&rendered_lines);
         let action = header_at(&lines, "action");
-        assert_eq!(action, 62, "{tier:?}: action header index");
+        assert_eq!(action, 67, "{tier:?}: action header index");
         assert!(
             lines[action + 1].starts_with("grammar coast <ticks> | fire <jet>:<ticks>"),
             "{tier:?}: grammar line"
