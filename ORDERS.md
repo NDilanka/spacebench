@@ -513,3 +513,43 @@ Workers never touch this file.
   - Checks: `sh scripts/check.sh` exit 0 with six `PASS` lines; the six pinned `dock_parity` tier lines unchanged; six `text_parity` lines with the same ticks, turns and five hashes, identical between native and Wasm, with their `text_fnv`; a negative control (one changed byte in an action file changes the Node result); the `--text-errors` refusals (codes 1, 4, 5, 6, 7 with hashes unchanged, then 0); the `.wasm` size; no `todo!(` left in `crates/wasm`.
   - Expected result: green, six gates, no existing hash changed. `scripts/check.ps1` cannot be run on this machine.
   - Told: `AGENTS.md`, the rules file and its order file. Not told: what the Python host is for.
+
+### 2026-12-05T02:21Z Receipt for Order 3.7 (accepted by the person)
+
+- Note on the record: Orders 3.5 and 3.6 were interrupted by a session restart; their
+  uncommitted work survived in their worktrees and the same workers were resumed with their
+  context.
+- **Order 3.7 receipt (`4863040` on `order/3.7`, merged to `main` as `3a0555c`, `--no-ff`):**
+  - Files changed: `crates/wasm/src/lib.rs`, `crates/wasm/src/bin/native_hash.rs`,
+    `scripts/wasm_hash.mjs`, `scripts/check.sh`, `scripts/check.ps1` (5 files, +527/-20),
+    inside the allowed paths. The nine `spacebench_text_*` exports keep their frozen
+    signatures and doc comments; the step codes 1, 4, 5, 6, 7 match the frozen comment.
+  - One change beyond the contract wording, inside the allowed paths: `summarize_episode` in
+    `crates/wasm/src/lib.rs` went from private to `pub` so the `native_hash` bin shares it.
+  - Lead rerun in the worktree (`sh scripts/check.sh`, log `/tmp/gate_wt_3_7.log`): exit 0,
+    six gates `PASS`. The six pinned `dock_parity` tier lines are unchanged. Six
+    `text_parity` lines are identical between native and Wasm and equal to the pinned lines,
+    with `text_fnv` values for tiers 1 to 6: `c9ff24018a556db6`, `d75f679f4a57d89e`,
+    `ad97999404e13ed0`, `18227aa655d2310a`, `e497383e5592f1c7`, `f012d785b575bd66`.
+    `--text-errors` passes 6 of 6 expectations (codes 1, 4, 5, 6, 7 leave the observable
+    state unchanged; `coast 1` is accepted and changes it). The `.wasm` is 216295 bytes
+    (was 186515).
+  - Worker's negative control (read by the lead, not rerun): one byte changed in the Tier 1
+    action file (`coast 60` to `coast 61`) changes the Node result (`ticks=85528`,
+    `text_fnv=6b3659b44bd49e26`), so the parity check does fail on a mismatch.
+  - Buffer headroom measured by the worker on all tiers through the Wasm text exports: brief
+    4384 to 4391 bytes, largest display 521 bytes, both under the 16384-byte output buffer.
+  - Not verified: `scripts/check.ps1` (no PowerShell on this machine; the new
+    `Invoke-TextParityGate` was reviewed by eye only). Toolchain here is rustc 1.100.0 and
+    Node 22, not the `AGENTS.md` versions, as accepted with the split. The doc comment on
+    `spacebench_text_step` says "negated" while listing positive codes; the codes match the
+    FFI numbering and the text is frozen.
+  - Noted: in `scripts/check.sh` the cleanup trap of the text gate replaces the one of the
+    dock gate; the dock gate's temporary directory is already removed by then, so nothing is
+    left behind.
+- **Gate on `main` after the merge (`3a0555c`, `sh scripts/check.sh` exit 0, log `/tmp/gate_main_3_7.log`):**
+  `PASS physics` (155 passed, 3 ignored), `PASS clippy`, `PASS determinism`,
+  `PASS dock_parity` (six pinned tier lines equal to `e80ded7`), `PASS text_parity`
+  (six tiers match native vs Wasm, `.wasm` 216295 bytes, 6/6 text-errors),
+  `PASS certification` 180/180.
+- Worktree `order-3-7` removed after the merge; branch `order/3.7` kept.
