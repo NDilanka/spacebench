@@ -553,3 +553,87 @@ Workers never touch this file.
   (six tiers match native vs Wasm, `.wasm` 216295 bytes, 6/6 text-errors),
   `PASS certification` 180/180.
 - Worktree `order-3-7` removed after the merge; branch `order/3.7` kept.
+
+### 2026-12-05T02:44Z Receipts for Orders 3.5 and 3.6 (accepted by the person)
+
+- **Order 3.5 receipt (`cc1f5c0` on `order/3.5`, merged to `main` as `62701cd`, `--no-ff`):**
+  - Files changed: `crates/export/src/{lib.rs,bin/sb_export.rs}` and the new
+    `crates/export/tests/{command_log_and_cli.rs,replay_export.rs}` (4 files, +1758/-13),
+    inside the allowed paths. `parse_command_log`, `write_replay` and `sb_export` bodies
+    written; frozen signatures, types, constants and doc comments unchanged (only the two
+    "Contract status" sentences removed). Three `.expect(...)` calls carry `// reason:`
+    comments; zero `unsafe` or `#[allow]`.
+  - True quantities from the referee's own functions: `ring_range_m` (`-d_ring_d[0]`) and
+    `ring_lateral_m` (`[d_ring_d[1], d_ring_d[2]]`) from
+    `spacebench_dock::frames::relative_ring_kinematics` with `orbit::target_pose` at the same
+    tick. No physics re-derived.
+  - Lead rerun in the worktree (log `/tmp/lead_rerun_3_5_and_3_6.log`): native and wasm32
+    `--lib` Clippy `-D warnings` exit 0; `cargo test --locked -p spacebench-export` 25 passed,
+    0 failed (16 `command_log_and_cli`, 9 `replay_export`); no `todo!(` and no non-ASCII byte
+    in `crates/export`.
+  - Lead release export of Tier 1 seed 2000 (`sb_export --tier 1 --seed 2000 --pilot classical`):
+    exit 0, 392,169 bytes, 350 valid JSON lines (`python3` `json.loads`: header, turns 0 to
+    347, footer), last turn tick `88594`, final `ring_range_m = -0.0002676352344970212` m
+    (magnitude below the 0.005 m finding threshold; consistent with the prototype's `0.00` m),
+    `ring_lateral_m = [0, 0]`, footer `docked`, holds `[true, true, true]`, 0 violations,
+    hashes `config=9aa62ae81d3afb49 truth=5bc45bdc6869800a display=7eb5a40c5b8451db
+    command=0f6e749f9740d99a outcome=ed12948b05950a39`.
+- **Order 3.6 receipt (`defcd58` on `order/3.6`, merged to `main` as `95ae8f6`, `--no-ff`):**
+  - Files changed: `crates/labels/src/{lib.rs,bin/sb_labels.rs}` and the new
+    `crates/labels/tests/{fly_pins,oracle_and_reference,sb_labels_cli,stretch_and_success}.rs`
+    (6 files, +2222/-20), inside the allowed paths. All five library functions and `sb_labels`
+    implemented; frozen signatures, types, constants and doc comments unchanged (only the two
+    "Contract status" sentences removed). Zero `unsafe`, `#[allow]`, `unwrap` or `expect` in
+    `crates/labels/src`.
+  - Lead rerun in the worktree (log `/tmp/lead_rerun_3_5_and_3_6.log`): native and wasm32
+    `--lib` Clippy `-D warnings` exit 0; `cargo test --locked -p spacebench-labels` 27 passed,
+    5 ignored, 0 failed (`5 + 8 + 5 + 9`); `cargo test --release --locked -p spacebench-labels
+    -- --ignored` 5 passed, 0 failed (`3 + 2`, including byte-identical `--threads 1` vs
+    `--threads 4` on `rule:4` `ladder16` and oracle); no `todo!(` and no non-ASCII byte in
+    `crates/labels`.
+  - Measured runs (reported results, not pass conditions; no code tuned). Worker ran all seven
+    release `sb_labels --threads 4` sets; lead independently reran `classical`, `rule:4`,
+    `classical ladder16`, `rule:4 ladder16` (180 flights each) and `oracle` seeds `2000..2001`
+    (12 flights) and confirmed every CSV row is byte-identical (`mismatches=0`):
+    - `classical`, `ticks`, seeds `2000..2029`: 178/180 strict (fail: T5/2020, T6/2027),
+      64,781 turns, 23,495,872 N s impulse.
+    - `rule:4`, `ticks`, seeds `2000..2029`: 180/180 strict, 39,811 turns (`0.6145x` classical;
+      worker prose rounded as `0.6147`), 23,609,256 N s (`1.0048x`).
+    - `random`, `ticks`, seeds `2000..2029` (worker run, not rerun by lead): 0/180 strict,
+      224,864 turns, 32,484,768 N s.
+    - `oracle`, `ticks`, seeds `2000..2009` (worker 60 flights; lead verified 12 flights):
+      60/60 strict, 10,661 turns vs 21,588 classical (`0.4938x`), 8,092,740 vs 7,811,312 N s
+      (`1.0360x`); per-tier turns ratios T1 `0.3025`, T2 `0.4709`, T3 `0.3788`, T4 `1.0000`,
+      T5 `0.4251`, T6 `0.3841`. Finding: Tier 4 is `1.0000x` for both `rule:4` and `oracle`
+      because the stuck-on thruster leaves no pure coasts in classical flights.
+    - `classical`, `ladder16`, seeds `2000..2029`: 179/180 strict (fail: T6/2023; up from
+      167/180 under the old prototype projection), 63,349 turns, 23,624,620 N s.
+    - `rule:4`, `ladder16`, seeds `2000..2029`: 178/180 strict (fail: T5/2019, T6/2005),
+      38,923 turns (`0.6008x` classical `ticks`), 23,893,574 N s (`1.0169x`).
+- **Gate on `main` after both merges (`95ae8f6`, `sh scripts/check.sh` exit 0, log `/tmp/gate_main_3_56.log`):**
+  `PASS physics` (207 passed, 8 ignored: core 50, dock 51/1, export 25, labels 27/5, text 54/2), `PASS clippy`, `PASS determinism`, `PASS dock_parity` (six pinned tier lines equal to `e80ded7`), `PASS text_parity` (six tiers match native vs Wasm, `.wasm` 216295 bytes, 6/6 text-errors), `PASS certification` 180/180.
+- Worktrees `order-3-5` and `order-3-6` removed after the merges; branches `order/3.5` and
+  `order/3.6` kept.
+
+### 2026-12-05T02:44Z Order 3.4 (dispatched)
+
+- **Order 3.4 (C ABI shared library and Python wrapper).** Droid `pv-haiku-xhigh`. Branch
+  `order/3.4`, worktree `/home/boxes/spacebench-wt/order-3-4`, order file
+  `/home/boxes/spacebench-handoff/order-3.4.md`. Base commit: the `main` commit that records
+  these lines.
+  - Allowed paths: `crates/ffi/src/**`, new files `crates/ffi/tests/*.rs` whose names do not
+    start with `step3_`, and `python/spacebench_ffi/**`. Not `crates/ffi/Cargo.toml`.
+  - Intent: bodies of the eleven `sb_*` C ABI exports in `crates/ffi/src/lib.rs`, the Python
+    `ctypes` wrapper in `python/spacebench_ffi/__init__.py`, and the standalone check script
+    `python/spacebench_ffi/selftest.py`.
+  - Checks: host and wasm32 `--lib` Clippy `-D warnings` exit 0; `cargo test --locked -p
+    spacebench-ffi` and `--release -- --ignored`; release `libspacebench_dock_ffi.so` built,
+    stripped size `< 10 MB`, `nm -D` shows exactly the eleven `sb_` exports, highest `GLIBC_`
+    symbol `<= 2.39`, `ldd` reported; C header from the crate doc compiled and run with `cc`;
+    `python3 python/spacebench_ffi/selftest.py target/release/libspacebench_dock_ffi.so` exit 0
+    (six tiers seed 0 pinned hashes, error handling, clone/close, 4-thread flight, turns/s);
+    Python AST parse; no `todo!(`, no `NotImplementedError`, no non-ASCII byte, no
+    `__pycache__`.
+  - Expected result: green on all checks above.
+  - Told: `AGENTS.md`, `/home/boxes/spacebench-handoff/order-3.x-rules.md` and
+    `/home/boxes/spacebench-handoff/order-3.4.md`. Not told: what the Python host is for.
