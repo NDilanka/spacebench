@@ -1,0 +1,5 @@
+node_modules/
+dist/
+*.local
+*.tsbuildinfo
+!public/wasm/spacebench_wasm.wasm

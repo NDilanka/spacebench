@@ -4,9 +4,13 @@
 //! object. The `native_hash` binary in `src/bin` shares the exact same core
 //! and Dock helpers on the native target.
 
-use spacebench_dock::events::{FailureReason, TerminalOutcome};
+use spacebench_dock::events::{FailureReason, InterruptReason, TerminalOutcome, Zone};
+use spacebench_dock::frames::{quat_to_euler_321, relative_ring_kinematics};
+use spacebench_dock::orbit::target_pose;
 use spacebench_dock::replay::{EpisodeHashes, replay_commands};
-use spacebench_dock::{ClassicalPilot, Command, CommandError, Episode, IdssRevFRule, Pilot, Tier};
+use spacebench_dock::{
+    ClassicalPilot, Command, CommandError, Episode, IdssRevFRule, Pilot, Tier, TurnReport,
+};
 use spacebench_text::{ActionEncoding, parse_action, render_brief, render_display};
 use std::sync::Mutex;
 
@@ -316,10 +320,12 @@ const TEXT_ACTION_CAP: usize = 256;
 /// Capacity in bytes of the shared output buffer, sized above the brief and display texts.
 const TEXT_OUT_CAP: usize = 16_384;
 
-/// Text-driven episode and the count of actions it has accepted.
+/// Text-driven episode, accepted action count, and last executed turn metadata for viewer readouts.
 struct TextSession {
     episode: Episode<IdssRevFRule>,
     accepted: u64,
+    last_cmd: Command,
+    last_report: Option<TurnReport>,
 }
 
 /// Shared output buffer that the display and brief exports write into.
@@ -381,6 +387,8 @@ pub extern "C" fn spacebench_text_begin(tier: u32, seed: u64) -> u32 {
     *slot = Some(TextSession {
         episode: Episode::new(t, seed),
         accepted: 0,
+        last_cmd: Command::default(),
+        last_report: None,
     });
     1
 }
@@ -404,16 +412,7 @@ pub extern "C" fn spacebench_text_action_cap() -> u32 {
     u32::try_from(TEXT_ACTION_CAP).unwrap_or(0)
 }
 
-/// Parses and executes the first `len` bytes of the scratch buffer as one `Ticks` action.
-///
-/// Returns `0` on success. Otherwise returns the FFI status code negated (see `crates/ffi`):
-/// `1` for no session (`SB_ERR_BAD_HANDLE`), `4` for `len` above the capacity
-/// (`SB_ERR_BAD_ARGUMENT`), `5` for invalid UTF-8 (`SB_ERR_NOT_UTF8`), `6` for
-/// `SB_ERR_ACTION_PARSE`, `7` for `SB_ERR_COMMAND`. A rejected action advances nothing. The
-/// detail number of those two errors is not exported by this symbol set.
-// reason: fixed Wasm export symbol required by the browser viewer.
-#[unsafe(no_mangle)]
-pub extern "C" fn spacebench_text_step(len: u32) -> u32 {
+fn step_text_session(len: u32, encoding: ActionEncoding) -> u32 {
     // reason: single-threaded Wasm host never poisons TEXT_SESSION.
     let mut slot = TEXT_SESSION.lock().expect("text session lock");
     let Some(sess) = slot.as_mut() else {
@@ -432,14 +431,42 @@ pub extern "C" fn spacebench_text_step(len: u32) -> u32 {
     let Ok(text) = core::str::from_utf8(&action[..len]) else {
         return 5;
     };
-    let Ok(cmd) = parse_action(text, ActionEncoding::Ticks) else {
+    let Ok(cmd) = parse_action(text, encoding) else {
         return 6;
     };
-    if sess.episode.step_turn(cmd).is_err() {
+    let Ok(report) = sess.episode.step_turn(cmd) else {
         return 7;
-    }
+    };
     sess.accepted += 1;
+    sess.last_cmd = cmd;
+    sess.last_report = Some(report);
     0
+}
+
+/// Parses and executes the first `len` bytes of the scratch buffer as one `Ticks` action.
+///
+/// Returns `0` on success. Otherwise returns the FFI status code negated (see `crates/ffi`):
+/// `1` for no session (`SB_ERR_BAD_HANDLE`), `4` for `len` above the capacity
+/// (`SB_ERR_BAD_ARGUMENT`), `5` for invalid UTF-8 (`SB_ERR_NOT_UTF8`), `6` for
+/// `SB_ERR_ACTION_PARSE`, `7` for `SB_ERR_COMMAND`. A rejected action advances nothing. The
+/// detail number of those two errors is not exported by this symbol set.
+// reason: fixed Wasm export symbol required by the browser viewer.
+#[unsafe(no_mangle)]
+pub extern "C" fn spacebench_text_step(len: u32) -> u32 {
+    step_text_session(len, ActionEncoding::Ticks)
+}
+
+/// Parses and executes the first `len` bytes of the scratch buffer using `encoding`
+/// (`0` = `Ticks`, `1` = `Ladder16`). Returns `4` for an unknown encoding code.
+// reason: fixed Wasm export symbol required by the browser replay viewer.
+#[unsafe(no_mangle)]
+pub extern "C" fn spacebench_text_step_encoded(len: u32, encoding: u32) -> u32 {
+    let enc = match encoding {
+        0 => ActionEncoding::Ticks,
+        1 => ActionEncoding::Ladder16,
+        _ => return 4,
+    };
+    step_text_session(len, enc)
 }
 
 /// Renders the current display into the shared output buffer, at the brief's precision.
@@ -529,4 +556,362 @@ pub extern "C" fn spacebench_text_meta(index: u32) -> u64 {
         5 => sess.accepted,
         _ => 0,
     }
+}
+
+const RAD_TO_DEG: f64 = 180.0 / core::f64::consts::PI;
+
+fn viewer_outcome_slug(outcome: Option<TerminalOutcome>) -> &'static str {
+    match outcome {
+        None => "in_flight",
+        Some(TerminalOutcome::Docked) => "docked",
+        Some(TerminalOutcome::Failed(FailureReason::ContactOutOfLimits)) => "contact_out_of_limits",
+        Some(TerminalOutcome::Failed(FailureReason::HullCollision)) => "hull_collision",
+        Some(TerminalOutcome::Failed(FailureReason::CorridorBreach)) => "corridor_breach",
+        Some(TerminalOutcome::Failed(FailureReason::FuelExhausted)) => "fuel_exhausted",
+        Some(TerminalOutcome::Failed(FailureReason::Timeout)) => "timeout",
+    }
+}
+
+fn viewer_zone_slug(zone: Zone) -> &'static str {
+    match zone {
+        Zone::OuterApproach => "outer_approach",
+        Zone::KeepOutCorridor => "keep_out_corridor",
+        Zone::NearField => "near_field",
+        Zone::Terminal => "terminal",
+    }
+}
+
+fn viewer_interrupt_slug(reason: InterruptReason) -> &'static str {
+    match reason {
+        InterruptReason::Completed => "completed",
+        InterruptReason::Terminal(TerminalOutcome::Docked) => "docked",
+        InterruptReason::Terminal(TerminalOutcome::Failed(FailureReason::ContactOutOfLimits)) => {
+            "failed_contact_out_of_limits"
+        }
+        InterruptReason::Terminal(TerminalOutcome::Failed(FailureReason::HullCollision)) => {
+            "failed_hull_collision"
+        }
+        InterruptReason::Terminal(TerminalOutcome::Failed(FailureReason::CorridorBreach)) => {
+            "failed_corridor_breach"
+        }
+        InterruptReason::Terminal(TerminalOutcome::Failed(FailureReason::FuelExhausted)) => {
+            "failed_fuel_exhausted"
+        }
+        InterruptReason::Terminal(TerminalOutcome::Failed(FailureReason::Timeout)) => {
+            "failed_timeout"
+        }
+        InterruptReason::HoldAcquired(0) => "hold_acquired_250m",
+        InterruptReason::HoldAcquired(1) => "hold_acquired_30m",
+        InterruptReason::HoldAcquired(2) => "hold_acquired_10m",
+        InterruptReason::HoldAcquired(_) => "hold_acquired",
+        InterruptReason::ZoneChanged(Zone::OuterApproach) => "zone_changed_outer_approach",
+        InterruptReason::ZoneChanged(Zone::KeepOutCorridor) => "zone_changed_keep_out_corridor",
+        InterruptReason::ZoneChanged(Zone::NearField) => "zone_changed_near_field",
+        InterruptReason::ZoneChanged(Zone::Terminal) => "zone_changed_terminal",
+        InterruptReason::ActuatorAlarm => "actuator_alarm",
+        InterruptReason::LowImpulse => "low_impulse",
+    }
+}
+
+fn write_f64_json(w: &mut dyn core::fmt::Write, v: f64) -> core::fmt::Result {
+    if v.is_finite() {
+        let clean = if v == 0.0 { 0.0 } else { v };
+        write!(w, "{clean}")
+    } else {
+        w.write_str("0")
+    }
+}
+
+fn write_f64_slice_json(w: &mut dyn core::fmt::Write, vals: &[f64]) -> core::fmt::Result {
+    w.write_char('[')?;
+    for (i, &v) in vals.iter().enumerate() {
+        if i > 0 {
+            w.write_char(',')?;
+        }
+        write_f64_json(w, v)?;
+    }
+    w.write_char(']')
+}
+
+fn write_u32_slice_json(w: &mut dyn core::fmt::Write, vals: &[u32]) -> core::fmt::Result {
+    w.write_char('[')?;
+    for (i, &v) in vals.iter().enumerate() {
+        if i > 0 {
+            w.write_char(',')?;
+        }
+        write!(w, "{v}")?;
+    }
+    w.write_char(']')
+}
+
+fn write_viewer_brief_json(
+    ep: &Episode<IdssRevFRule>,
+    w: &mut dyn core::fmt::Write,
+) -> core::fmt::Result {
+    let brief = ep.brief();
+    let g = &brief.geometry;
+    let sc = ep.scenario();
+    write!(
+        w,
+        "{{\"tier\":{},\"idealised\":{},\"orbital_dynamics\":{},\"dt_s\":",
+        brief.tier as u8, brief.idealised, sc.target_motion.orbital_dynamics
+    )?;
+    write_f64_json(w, brief.dt_s)?;
+    write!(
+        w,
+        ",\"min_pulse_ticks\":{},\"max_turn_ticks\":{},\"max_episode_ticks\":{},\"initial_impulse_n_s\":",
+        brief.min_pulse_ticks, brief.max_turn_ticks, brief.max_episode_ticks
+    )?;
+    write_f64_json(w, brief.initial_impulse_budget_n_s)?;
+    w.write_str(",\"geometry\":{\"chaser_ring_body_m\":")?;
+    write_f64_slice_json(w, &g.chaser_ring_body_m)?;
+    w.write_str(",\"target_ring_in_d_m\":")?;
+    write_f64_slice_json(w, &g.target_ring_in_d_m)?;
+    w.write_str(",\"chaser_hull_radius_m\":")?;
+    write_f64_json(w, g.chaser_hull_radius_m)?;
+    w.write_str(",\"ring_capture_aperture_m\":")?;
+    write_f64_json(w, g.ring_capture_aperture_m)?;
+    w.write_str(",\"station_hull_radius_m\":")?;
+    write_f64_json(w, g.station_hull_radius_m)?;
+    w.write_str(",\"keep_out_sphere_radius_m\":")?;
+    write_f64_json(w, g.keep_out_sphere_radius_m)?;
+    w.write_str(",\"corridor_half_angle_rad\":")?;
+    write_f64_json(w, g.corridor_half_angle_rad)?;
+    w.write_str(",\"corridor_terminal_radius_m\":")?;
+    write_f64_json(w, g.corridor_terminal_radius_m)?;
+    w.write_str(",\"max_range_m\":")?;
+    write_f64_json(w, g.max_range_m)?;
+    w.write_str("},\"holds\":[")?;
+    for (i, h) in brief.holds.iter().enumerate() {
+        if i > 0 {
+            w.write_char(',')?;
+        }
+        w.write_str("{\"range_m\":")?;
+        write_f64_json(w, h.range_m)?;
+        w.write_str(",\"range_tol_m\":")?;
+        write_f64_json(w, h.range_tol_m)?;
+        w.write_str(",\"max_lateral_offset_m\":")?;
+        write_f64_json(w, h.max_lateral_offset_m)?;
+        w.write_str(",\"max_speed_m_s\":")?;
+        write_f64_json(w, h.max_speed_m_s)?;
+        write!(w, ",\"dwell_ticks\":{}}}", h.dwell_ticks)?;
+    }
+    w.write_str("],\"thrusters\":[")?;
+    for (i, th) in brief.nominal_thrusters.iter().enumerate() {
+        if i > 0 {
+            w.write_char(',')?;
+        }
+        w.write_str("{\"pos\":")?;
+        write_f64_slice_json(w, &th.position)?;
+        w.write_str(",\"dir\":")?;
+        write_f64_slice_json(w, &th.direction)?;
+        w.write_str(",\"force\":")?;
+        write_f64_json(w, th.force)?;
+        w.write_char('}')?;
+    }
+    w.write_str("]}")
+}
+
+fn write_viewer_frame_json(
+    sess: &TextSession,
+    w: &mut dyn core::fmt::Write,
+) -> core::fmt::Result {
+    let ep = &sess.episode;
+    let truth = ep.truth();
+    let brief = ep.brief();
+    let state = &truth.state;
+    let target = target_pose(&ep.scenario().target_motion, state.tick, 0.0, brief.dt_s);
+    let kin = relative_ring_kinematics(
+        state,
+        &brief.geometry.chaser_ring_body_m,
+        &target,
+        &brief.geometry.target_ring_in_d_m,
+    );
+    let euler = quat_to_euler_321(&kin.q_rel_body_to_d);
+    let display = ep.observe();
+    let m = ep.metrics();
+    let h = ep.hashes();
+    let strict_success = matches!(m.outcome, Some(TerminalOutcome::Docked))
+        && m.safety_violations == 0
+        && m.holds_completed.iter().all(|&ok| ok);
+    let (elapsed_turn_ticks, interrupt_str) = match &sess.last_report {
+        Some(rep) => (rep.elapsed_turn_ticks, viewer_interrupt_slug(rep.interrupt)),
+        None => (0, "none"),
+    };
+
+    write!(
+        w,
+        "{{\"turn\":{},\"tick\":{},\"elapsed_turn_ticks\":{},\"interrupt\":\"{}\",\"chaser\":{{\"pos_i\":",
+        truth.turns_taken, state.tick, elapsed_turn_ticks, interrupt_str
+    )?;
+    write_f64_slice_json(w, &state.position)?;
+    w.write_str(",\"quat_i\":")?;
+    write_f64_slice_json(w, &state.attitude)?;
+    w.write_str(",\"vel_i\":")?;
+    write_f64_slice_json(w, &state.velocity)?;
+    w.write_str(",\"ang_vel_b\":")?;
+    write_f64_slice_json(w, &state.angular_velocity)?;
+    w.write_str("},\"target\":{\"pos_i\":")?;
+    write_f64_slice_json(w, &target.position_i)?;
+    w.write_str(",\"quat_d_to_i\":")?;
+    write_f64_slice_json(w, &target.attitude_d_to_i)?;
+    w.write_str(",\"omega_d_in_d\":")?;
+    write_f64_slice_json(w, &target.omega_d_in_d)?;
+    w.write_str("},\"ring\":{\"d_ring_d\":")?;
+    write_f64_slice_json(w, &kin.d_ring_d)?;
+    w.write_str(",\"u_ring_d\":")?;
+    write_f64_slice_json(w, &kin.u_ring_d)?;
+    w.write_str(",\"range_m\":")?;
+    write_f64_json(w, -kin.d_ring_d[0])?;
+    w.write_str(",\"lateral_m\":")?;
+    write_f64_slice_json(w, &[kin.d_ring_d[1], kin.d_ring_d[2]])?;
+    w.write_str(",\"closing_m_s\":")?;
+    write_f64_json(w, kin.u_ring_d[0])?;
+    w.write_str(",\"roll_deg\":")?;
+    write_f64_json(w, euler.roll_rad * RAD_TO_DEG)?;
+    w.write_str(",\"pitch_deg\":")?;
+    write_f64_json(w, euler.pitch_rad * RAD_TO_DEG)?;
+    w.write_str(",\"yaw_deg\":")?;
+    write_f64_json(w, euler.yaw_rad * RAD_TO_DEG)?;
+    w.write_str(",\"rel_rate_deg_s\":")?;
+    write_f64_slice_json(
+        w,
+        &[
+            kin.omega_rel_body[0] * RAD_TO_DEG,
+            kin.omega_rel_body[1] * RAD_TO_DEG,
+            kin.omega_rel_body[2] * RAD_TO_DEG,
+        ],
+    )?;
+    write!(
+        w,
+        "}},\"display\":{{\"tick\":{},\"meas_tick\":{},\"idealised\":{},\"valid\":{},\"range_m\":",
+        display.tick, display.measurement_tick, display.idealised, display.valid
+    )?;
+    write_f64_json(w, display.range_m)?;
+    w.write_str(",\"lateral_m\":")?;
+    write_f64_slice_json(w, &display.lateral_offset_d_m)?;
+    w.write_str(",\"closing_m_s\":")?;
+    write_f64_json(w, display.closing_speed_m_s)?;
+    w.write_str(",\"lateral_vel_m_s\":")?;
+    write_f64_slice_json(w, &display.lateral_velocity_d_m_s)?;
+    w.write_str(",\"roll_deg\":")?;
+    write_f64_json(w, display.roll_deg)?;
+    w.write_str(",\"pitch_deg\":")?;
+    write_f64_json(w, display.pitch_deg)?;
+    w.write_str(",\"yaw_deg\":")?;
+    write_f64_json(w, display.yaw_deg)?;
+    w.write_str(",\"rel_rate_deg_s\":")?;
+    write_f64_slice_json(w, &display.rel_rate_body_deg_s)?;
+    w.write_str(",\"body_gyro_deg_s\":")?;
+    write_f64_slice_json(w, &display.body_gyro_deg_s)?;
+    w.write_str(",\"corridor_margin_m\":")?;
+    write_f64_json(w, display.measured_corridor_margin_m)?;
+    w.write_str(",\"remaining_impulse_n_s\":")?;
+    write_f64_json(w, display.remaining_impulse_n_s)?;
+    write!(
+        w,
+        ",\"zone\":\"{}\",\"actuator_alarm\":{}}},\"fuel\":{{\"initial_n_s\":",
+        viewer_zone_slug(display.zone),
+        display.actuator_alarm
+    )?;
+    write_f64_json(w, brief.initial_impulse_budget_n_s)?;
+    w.write_str(",\"remaining_n_s\":")?;
+    write_f64_json(w, truth.remaining_impulse_n_s)?;
+    w.write_str(",\"total_n_s\":")?;
+    write_f64_json(w, truth.total_impulse_n_s)?;
+    w.write_str("},\"on_ticks\":")?;
+    write_u32_slice_json(w, &sess.last_cmd.on_ticks)?;
+    write!(
+        w,
+        ",\"coast_ticks\":{},\"outcome\":\"{}\",\"outcome_code\":{},\"strict_success\":{},\"safety_violations\":{},\"holds_completed\":[{},{},{}],\"hashes\":{{\"config\":\"{:016x}\",\"truth\":\"{:016x}\",\"display\":\"{:016x}\",\"command\":\"{:016x}\",\"outcome\":\"{:016x}\"}}",
+        sess.last_cmd.coast_ticks,
+        viewer_outcome_slug(m.outcome),
+        encode_outcome(m.outcome),
+        strict_success,
+        m.safety_violations,
+        m.holds_completed[0],
+        m.holds_completed[1],
+        m.holds_completed[2],
+        h.config_hash,
+        h.truth_hash,
+        h.display_hash,
+        h.command_hash,
+        h.outcome_hash,
+    )?;
+    if let (Some(sample), Some(verdict)) = (m.contact_sample, m.contact_verdict) {
+        w.write_str(",\"contact\":{\"closing_m_s\":")?;
+        write_f64_json(w, sample.closing_speed_m_s)?;
+        w.write_str(",\"ring_lat_speed_m_s\":")?;
+        write_f64_json(w, sample.ring_lateral_speed_m_s)?;
+        w.write_str(",\"cg_lat_speed_m_s\":")?;
+        write_f64_json(w, sample.cg_lateral_speed_m_s)?;
+        w.write_str(",\"lat_offset_m\":")?;
+        write_f64_json(w, sample.ring_lateral_offset_m)?;
+        w.write_str(",\"pitch_deg\":")?;
+        write_f64_json(w, sample.pitch_deg)?;
+        w.write_str(",\"yaw_deg\":")?;
+        write_f64_json(w, sample.yaw_deg)?;
+        w.write_str(",\"roll_deg\":")?;
+        write_f64_json(w, sample.roll_deg)?;
+        w.write_str(",\"pitch_rate_deg_s\":")?;
+        write_f64_json(w, sample.pitch_rate_deg_s)?;
+        w.write_str(",\"yaw_rate_deg_s\":")?;
+        write_f64_json(w, sample.yaw_rate_deg_s)?;
+        w.write_str(",\"roll_rate_deg_s\":")?;
+        write_f64_json(w, sample.roll_rate_deg_s)?;
+        write!(w, ",\"passed\":{},\"failed\":[", verdict.passed)?;
+        let f = &verdict.failed;
+        let checks = [
+            (f.closing_too_slow, "closing_too_slow"),
+            (f.closing_too_fast, "closing_too_fast"),
+            (f.ring_lateral_speed, "ring_lateral_speed"),
+            (f.cg_lateral_speed, "cg_lateral_speed"),
+            (f.lateral_offset, "lateral_offset"),
+            (f.pitch_yaw_angle, "pitch_yaw_angle"),
+            (f.roll_angle, "roll_angle"),
+            (f.pitch_yaw_rate, "pitch_yaw_rate"),
+            (f.roll_rate, "roll_rate"),
+        ];
+        let mut first = true;
+        for (failed, name) in checks {
+            if failed {
+                if !first {
+                    w.write_char(',')?;
+                }
+                write!(w, "\"{name}\"")?;
+                first = false;
+            }
+        }
+        w.write_str("]}")?;
+    } else {
+        w.write_str(",\"contact\":null")?;
+    }
+    w.write_char('}')
+}
+
+/// Renders the active text session's static scenario geometry and brief metadata as JSON into the
+/// shared output buffer (`spacebench_text_out_ptr`). Returns byte length, or `0` without a session.
+// reason: fixed Wasm export symbol required by the browser replay viewer.
+#[unsafe(no_mangle)]
+pub extern "C" fn spacebench_viewer_brief_json() -> u32 {
+    // reason: single-threaded Wasm host never poisons TEXT_SESSION.
+    let slot = TEXT_SESSION.lock().expect("text session lock");
+    let Some(sess) = slot.as_ref() else {
+        return 0;
+    };
+    write_text_out(|sink| write_viewer_brief_json(&sess.episode, sink).is_ok())
+}
+
+/// Renders the active text session's current 6-DOF pose, telemetry, fuel, thruster command,
+/// contact verdict, and canonical hashes as JSON into `spacebench_text_out_ptr`.
+/// Returns byte length, or `0` without a session.
+// reason: fixed Wasm export symbol required by the browser replay viewer.
+#[unsafe(no_mangle)]
+pub extern "C" fn spacebench_viewer_frame_json() -> u32 {
+    // reason: single-threaded Wasm host never poisons TEXT_SESSION.
+    let slot = TEXT_SESSION.lock().expect("text session lock");
+    let Some(sess) = slot.as_ref() else {
+        return 0;
+    };
+    write_text_out(|sink| write_viewer_frame_json(sess, sink).is_ok())
 }

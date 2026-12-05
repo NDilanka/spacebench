@@ -1,0 +1,367 @@
+{
+  "schema": "spacebench.manifest.v1",
+  "presets": [
+    {
+      "id": "tier6-orbital-tumble",
+      "title": "Tier 6 \u00b7 Orbital + Tumble (Seed 2004)",
+      "subtitle": "Base Qwen3-4B corridor breach vs Rule:4 strict dock on CW tumbling station",
+      "tier": 6,
+      "seed": 2004,
+      "leftId": "t6_s2004_qwen3_4b_base_zero_shot",
+      "rightId": "t6_s2004_rule4"
+    },
+    {
+      "id": "tier4-stuck-thruster",
+      "title": "Tier 4 \u00b7 Stuck-On Fault (Seed 2002)",
+      "subtitle": "Base Qwen3-4B blown out of corridor in 30 turns vs Classical fault recovery",
+      "tier": 4,
+      "seed": 2002,
+      "leftId": "t4_s2002_qwen3_4b_base_zero_shot",
+      "rightId": "t4_s2002_classical"
+    },
+    {
+      "id": "tier3-noisy-6dof",
+      "title": "Tier 3 \u00b7 Noisy 6-DOF (Seed 2006)",
+      "subtitle": "Base Qwen3-4B spinning off-axis vs Rule:4 clean 3-hold docking",
+      "tier": 3,
+      "seed": 2006,
+      "leftId": "t3_s2006_qwen3_4b_base_zero_shot",
+      "rightId": "t3_s2006_rule4"
+    },
+    {
+      "id": "tier1-aligned-contact",
+      "title": "Tier 1 \u00b7 Idealised Aligned (Seed 2008)",
+      "subtitle": "Base Qwen3-4B passive coast ContactOutOfLimits vs Rule:4 strict dock",
+      "tier": 1,
+      "seed": 2008,
+      "leftId": "t1_s2008_qwen3_4b_base_zero_shot",
+      "rightId": "t1_s2008_rule4"
+    }
+  ],
+  "replays": [
+    {
+      "id": "t1_s2008_qwen3_4b_base_zero_shot",
+      "file": "replays/t1_s2008_qwen3_4b_base_zero_shot.json",
+      "label": "Qwen3-4B Base (Zero-Shot)",
+      "model": "Qwen/Qwen3-4B-Instruct-2507",
+      "pilot_kind": "base_llm",
+      "tier": 1,
+      "tier_name": "Tier 1 \u00b7 Idealised Aligned",
+      "seed": 2008,
+      "encoding": "ladder16",
+      "summary": {
+        "outcome": "contact_out_of_limits",
+        "outcome_code": 2,
+        "strict_success": false,
+        "turns_taken": 98,
+        "elapsed_ticks": 353518,
+        "total_impulse_n_s": 0.0,
+        "holds_completed": [
+          false,
+          false,
+          false
+        ],
+        "safety_violations": 1,
+        "invalid_actions": 0,
+        "termination_reason": "sim_contact_out_of_limits"
+      }
+    },
+    {
+      "id": "t1_s2008_classical",
+      "file": "replays/t1_s2008_classical.json",
+      "label": "Classical Pilot (ladder16)",
+      "model": "classical",
+      "pilot_kind": "classical",
+      "tier": 1,
+      "tier_name": "Tier 1 \u00b7 Idealised Aligned",
+      "seed": 2008,
+      "encoding": "ladder16",
+      "summary": {
+        "outcome": "docked",
+        "outcome_code": 1,
+        "strict_success": true,
+        "turns_taken": 328,
+        "elapsed_ticks": 86608,
+        "total_impulse_n_s": 48340.0,
+        "holds_completed": [
+          true,
+          true,
+          true
+        ],
+        "safety_violations": 0,
+        "invalid_actions": 0,
+        "termination_reason": "sim_docked"
+      }
+    },
+    {
+      "id": "t1_s2008_rule4",
+      "file": "replays/t1_s2008_rule4.json",
+      "label": "Rule:4 Teacher (ladder16)",
+      "model": "rule:4",
+      "pilot_kind": "rule4",
+      "tier": 1,
+      "tier_name": "Tier 1 \u00b7 Idealised Aligned",
+      "seed": 2008,
+      "encoding": "ladder16",
+      "summary": {
+        "outcome": "docked",
+        "outcome_code": 1,
+        "strict_success": true,
+        "turns_taken": 147,
+        "elapsed_ticks": 85177,
+        "total_impulse_n_s": 47560.0,
+        "holds_completed": [
+          true,
+          true,
+          true
+        ],
+        "safety_violations": 0,
+        "invalid_actions": 0,
+        "termination_reason": "sim_docked"
+      }
+    },
+    {
+      "id": "t3_s2006_qwen3_4b_base_zero_shot",
+      "file": "replays/t3_s2006_qwen3_4b_base_zero_shot.json",
+      "label": "Qwen3-4B Base (Zero-Shot)",
+      "model": "Qwen/Qwen3-4B-Instruct-2507",
+      "pilot_kind": "base_llm",
+      "tier": 3,
+      "tier_name": "Tier 3 \u00b7 Noisy 6-DOF",
+      "seed": 2006,
+      "encoding": "ladder16",
+      "summary": {
+        "outcome": "in_flight",
+        "outcome_code": 0,
+        "strict_success": false,
+        "turns_taken": 598,
+        "elapsed_ticks": 40407,
+        "total_impulse_n_s": 34210.0,
+        "holds_completed": [
+          false,
+          false,
+          false
+        ],
+        "safety_violations": 0,
+        "invalid_actions": 2,
+        "termination_reason": "truncated_max_turns"
+      }
+    },
+    {
+      "id": "t3_s2006_classical",
+      "file": "replays/t3_s2006_classical.json",
+      "label": "Classical Pilot (ladder16)",
+      "model": "classical",
+      "pilot_kind": "classical",
+      "tier": 3,
+      "tier_name": "Tier 3 \u00b7 Noisy 6-DOF",
+      "seed": 2006,
+      "encoding": "ladder16",
+      "summary": {
+        "outcome": "docked",
+        "outcome_code": 1,
+        "strict_success": true,
+        "turns_taken": 351,
+        "elapsed_ticks": 91340,
+        "total_impulse_n_s": 73254.0,
+        "holds_completed": [
+          true,
+          true,
+          true
+        ],
+        "safety_violations": 0,
+        "invalid_actions": 0,
+        "termination_reason": "sim_docked"
+      }
+    },
+    {
+      "id": "t3_s2006_rule4",
+      "file": "replays/t3_s2006_rule4.json",
+      "label": "Rule:4 Teacher (ladder16)",
+      "model": "rule:4",
+      "pilot_kind": "rule4",
+      "tier": 3,
+      "tier_name": "Tier 3 \u00b7 Noisy 6-DOF",
+      "seed": 2006,
+      "encoding": "ladder16",
+      "summary": {
+        "outcome": "docked",
+        "outcome_code": 1,
+        "strict_success": true,
+        "turns_taken": 191,
+        "elapsed_ticks": 89100,
+        "total_impulse_n_s": 73148.0,
+        "holds_completed": [
+          true,
+          true,
+          true
+        ],
+        "safety_violations": 0,
+        "invalid_actions": 0,
+        "termination_reason": "sim_docked"
+      }
+    },
+    {
+      "id": "t4_s2002_qwen3_4b_base_zero_shot",
+      "file": "replays/t4_s2002_qwen3_4b_base_zero_shot.json",
+      "label": "Qwen3-4B Base (Zero-Shot)",
+      "model": "Qwen/Qwen3-4B-Instruct-2507",
+      "pilot_kind": "base_llm",
+      "tier": 4,
+      "tier_name": "Tier 4 \u00b7 Stuck-On Fault",
+      "seed": 2002,
+      "encoding": "ladder16",
+      "summary": {
+        "outcome": "corridor_breach",
+        "outcome_code": 4,
+        "strict_success": false,
+        "turns_taken": 30,
+        "elapsed_ticks": 91164,
+        "total_impulse_n_s": 182328.0,
+        "holds_completed": [
+          false,
+          false,
+          false
+        ],
+        "safety_violations": 1,
+        "invalid_actions": 5,
+        "termination_reason": "sim_corridor_breach"
+      }
+    },
+    {
+      "id": "t4_s2002_classical",
+      "file": "replays/t4_s2002_classical.json",
+      "label": "Classical Pilot (ladder16)",
+      "model": "classical",
+      "pilot_kind": "classical",
+      "tier": 4,
+      "tier_name": "Tier 4 \u00b7 Stuck-On Fault",
+      "seed": 2002,
+      "encoding": "ladder16",
+      "summary": {
+        "outcome": "docked",
+        "outcome_code": 1,
+        "strict_success": true,
+        "turns_taken": 343,
+        "elapsed_ticks": 84845,
+        "total_impulse_n_s": 419004.0,
+        "holds_completed": [
+          true,
+          true,
+          true
+        ],
+        "safety_violations": 0,
+        "invalid_actions": 0,
+        "termination_reason": "sim_docked"
+      }
+    },
+    {
+      "id": "t4_s2002_rule4",
+      "file": "replays/t4_s2002_rule4.json",
+      "label": "Rule:4 Teacher (ladder16)",
+      "model": "rule:4",
+      "pilot_kind": "rule4",
+      "tier": 4,
+      "tier_name": "Tier 4 \u00b7 Stuck-On Fault",
+      "seed": 2002,
+      "encoding": "ladder16",
+      "summary": {
+        "outcome": "docked",
+        "outcome_code": 1,
+        "strict_success": true,
+        "turns_taken": 343,
+        "elapsed_ticks": 84845,
+        "total_impulse_n_s": 419004.0,
+        "holds_completed": [
+          true,
+          true,
+          true
+        ],
+        "safety_violations": 0,
+        "invalid_actions": 0,
+        "termination_reason": "sim_docked"
+      }
+    },
+    {
+      "id": "t6_s2004_qwen3_4b_base_zero_shot",
+      "file": "replays/t6_s2004_qwen3_4b_base_zero_shot.json",
+      "label": "Qwen3-4B Base (Zero-Shot)",
+      "model": "Qwen/Qwen3-4B-Instruct-2507",
+      "pilot_kind": "base_llm",
+      "tier": 6,
+      "tier_name": "Tier 6 \u00b7 Orbital + Tumble",
+      "seed": 2004,
+      "encoding": "ladder16",
+      "summary": {
+        "outcome": "corridor_breach",
+        "outcome_code": 4,
+        "strict_success": false,
+        "turns_taken": 338,
+        "elapsed_ticks": 109209,
+        "total_impulse_n_s": 10784.0,
+        "holds_completed": [
+          false,
+          false,
+          false
+        ],
+        "safety_violations": 1,
+        "invalid_actions": 4,
+        "termination_reason": "sim_corridor_breach"
+      }
+    },
+    {
+      "id": "t6_s2004_classical",
+      "file": "replays/t6_s2004_classical.json",
+      "label": "Classical Pilot (ladder16)",
+      "model": "classical",
+      "pilot_kind": "classical",
+      "tier": 6,
+      "tier_name": "Tier 6 \u00b7 Orbital + Tumble",
+      "seed": 2004,
+      "encoding": "ladder16",
+      "summary": {
+        "outcome": "docked",
+        "outcome_code": 1,
+        "strict_success": true,
+        "turns_taken": 409,
+        "elapsed_ticks": 95105,
+        "total_impulse_n_s": 76636.0,
+        "holds_completed": [
+          true,
+          true,
+          true
+        ],
+        "safety_violations": 0,
+        "invalid_actions": 0,
+        "termination_reason": "sim_docked"
+      }
+    },
+    {
+      "id": "t6_s2004_rule4",
+      "file": "replays/t6_s2004_rule4.json",
+      "label": "Rule:4 Teacher (ladder16)",
+      "model": "rule:4",
+      "pilot_kind": "rule4",
+      "tier": 6,
+      "tier_name": "Tier 6 \u00b7 Orbital + Tumble",
+      "seed": 2004,
+      "encoding": "ladder16",
+      "summary": {
+        "outcome": "docked",
+        "outcome_code": 1,
+        "strict_success": true,
+        "turns_taken": 221,
+        "elapsed_ticks": 93512,
+        "total_impulse_n_s": 79990.0,
+        "holds_completed": [
+          true,
+          true,
+          true
+        ],
+        "safety_violations": 0,
+        "invalid_actions": 0,
+        "termination_reason": "sim_docked"
+      }
+    }
+  ]
+}
