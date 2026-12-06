@@ -17,7 +17,24 @@ const ISS_URL = './models/iss_harmony_ida.glb';
 
 let cachedAssetsPromise: Promise<LoadedSpacecraftAssets> | null = null;
 
-function configurePbrHierarchy(root: THREE.Object3D): void {
+function applyTextureAnisotropy(mat: THREE.MeshStandardMaterial | THREE.MeshPhysicalMaterial, maxAnisotropy: number): void {
+  const aniso = Math.max(1, Math.min(16, maxAnisotropy));
+  const maps: Array<THREE.Texture | null | undefined> = [
+    mat.map,
+    mat.normalMap,
+    mat.roughnessMap,
+    mat.metalnessMap,
+    mat.aoMap,
+    mat.emissiveMap,
+  ];
+  for (const tex of maps) {
+    if (!tex) continue;
+    tex.anisotropy = aniso;
+    tex.needsUpdate = true;
+  }
+}
+
+function configurePbrHierarchy(root: THREE.Object3D, maxAnisotropy: number): void {
   root.traverse((obj) => {
     if ((obj as THREE.Mesh).isMesh) {
       const mesh = obj as THREE.Mesh;
@@ -30,11 +47,12 @@ function configurePbrHierarchy(root: THREE.Object3D): void {
         if (!mat) continue;
         if (mat instanceof THREE.MeshStandardMaterial || mat instanceof THREE.MeshPhysicalMaterial) {
           // Real LEO high-contrast lighting: keep IBL low (0.35) so shadowed faces drop cleanly
-          // while brushed aluminum Whipple plates & copper-bronze SAWs catch crisp grazing highlights.
+          // while 3K-4K v3 MLI blankets, Whipple fasteners & copper-bronze SAWs stay razor-sharp at grazing angles.
           mat.envMapIntensity = 0.35;
           mat.userData.baseEnvMapIntensity = 0.35;
+          applyTextureAnisotropy(mat, maxAnisotropy);
           if (mat.aoMap) {
-            mat.aoMapIntensity = 0.85;
+            mat.aoMapIntensity = 0.9;
           }
           // Boost nav LEDs & IDSS ring floodlights slightly above 1.05 so UnrealBloomPass adds authentic halation
           if (mat.emissiveMap) {
@@ -47,12 +65,12 @@ function configurePbrHierarchy(root: THREE.Object3D): void {
   });
 }
 
-function loadGlb(loader: GLTFLoader, url: string): Promise<THREE.Group> {
+function loadGlb(loader: GLTFLoader, url: string, maxAnisotropy: number): Promise<THREE.Group> {
   return new Promise((resolve, reject) => {
     loader.load(
       url,
       (gltf) => {
-        configurePbrHierarchy(gltf.scene);
+        configurePbrHierarchy(gltf.scene, maxAnisotropy);
         gltf.scene.updateMatrixWorld(true);
         resolve(gltf.scene);
       },
@@ -65,15 +83,15 @@ function loadGlb(loader: GLTFLoader, url: string): Promise<THREE.Group> {
 }
 
 /**
- * Loads both Blender 5.3.0 1:1 PBR spacecraft GLBs once per browser session and caches the result.
+ * Loads both Blender 5.3.0 v3 micro-detail 1:1 PBR spacecraft GLBs once per browser session and caches the result.
  * Both models are exported with export_yup=True matching SpaceBench's (x, z, -y) Three.js basis.
  */
-export function loadSpacecraftAssets(): Promise<LoadedSpacecraftAssets> {
+export function loadSpacecraftAssets(maxAnisotropy = 8): Promise<LoadedSpacecraftAssets> {
   if (!cachedAssetsPromise) {
     const loader = new GLTFLoader();
     cachedAssetsPromise = Promise.all([
-      loadGlb(loader, DRAGON_URL),
-      loadGlb(loader, ISS_URL),
+      loadGlb(loader, DRAGON_URL, maxAnisotropy),
+      loadGlb(loader, ISS_URL, maxAnisotropy),
     ])
       .then(([dragonScene, issScene]) => ({ dragonScene, issScene }))
       .catch((err) => {

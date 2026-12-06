@@ -554,7 +554,8 @@ export const DockViewport: React.FC<DockViewportProps> = ({
     rigRef.current = rig;
 
     let cancelled = false;
-    loadSpacecraftAssets()
+    const maxAniso = rendererRef.current?.capabilities.getMaxAnisotropy() ?? 8;
+    loadSpacecraftAssets(maxAniso)
       .then((assets) => {
         if (cancelled) return;
         const clones = cloneSpacecraftAssets(assets);

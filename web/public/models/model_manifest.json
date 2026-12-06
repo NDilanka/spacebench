@@ -1,29 +1,29 @@
 {
-  "version": "v2-photoreal-1to1",
+  "version": "v3-microdetail-2afc",
   "blender_version": "5.3.0",
   "coordinate_contract": "Right-handed Blender Z-up (x,y,z) == SpaceBench Physics meters; glTF export_yup=True maps (x,y,z) -> (x,z,-y). ISS Starboard +Y = ESA Columbus, ISS Port -Y = JAXA Kibo.",
   "models": {
     "crew_dragon": {
       "file": "crew_dragon.glb",
-      "size_bytes": 3698920,
-      "size_mib": 3.53,
+      "size_bytes": 7718268,
+      "size_mib": 7.36,
       "draw_calls": 4,
-      "total_triangles": 38400,
-      "total_vertices": 37842,
+      "total_triangles": 46096,
+      "total_vertices": 57110,
       "missing_textures": 0,
       "overall_bounds_physics_zup": {
         "min": [
-          -3.755,
+          -3.7625,
           -2.23,
           -2.23
         ],
         "max": [
           4.2,
           2.23,
-          2.6638
+          2.6643
         ],
         "span_m": [
-          7.955,
+          7.962,
           4.46,
           4.894
         ]
@@ -31,8 +31,8 @@
       "meshes": [
         {
           "name": "Dragon_Capsule_Hull",
-          "triangles": 14172,
-          "vertices": 12041,
+          "triangles": 16820,
+          "vertices": 15104,
           "bounds_min_physics_zup": [
             -0.175,
             -1.852,
@@ -41,10 +41,10 @@
           "bounds_max_physics_zup": [
             3.662,
             1.852,
-            2.6638
+            2.6643
           ],
           "materials": [
-            "Dragon_Capsule_Hull_v2_Baked"
+            "Dragon_Capsule_Hull_v3_Baked"
           ],
           "has_uv": true
         },
@@ -63,14 +63,14 @@
             0.7824
           ],
           "materials": [
-            "Dragon_Glass_Optics_v2_Baked"
+            "Dragon_Glass_Optics_v3_Baked"
           ],
           "has_uv": true
         },
         {
           "name": "Dragon_IDSS_Hardware",
-          "triangles": 13600,
-          "vertices": 14755,
+          "triangles": 16200,
+          "vertices": 20217,
           "bounds_min_physics_zup": [
             1.8529,
             -1.434,
@@ -82,16 +82,16 @@
             1.3318
           ],
           "materials": [
-            "Dragon_IDSS_Hardware_v2_Baked"
+            "Dragon_IDSS_Hardware_v3_Baked"
           ],
           "has_uv": true
         },
         {
           "name": "Dragon_Trunk_Solar",
-          "triangles": 9632,
-          "vertices": 10268,
+          "triangles": 12080,
+          "vertices": 21011,
           "bounds_min_physics_zup": [
-            -3.755,
+            -3.7625,
             -2.23,
             -2.23
           ],
@@ -101,14 +101,14 @@
             2.23
           ],
           "materials": [
-            "Dragon_Trunk_Solar_Baked"
+            "Dragon_Trunk_Solar_v3_Baked"
           ],
           "has_uv": true
         }
       ],
       "materials": [
         {
-          "name": "Dragon_Capsule_Hull_v2_Baked",
+          "name": "Dragon_Capsule_Hull_v3_Baked",
           "wired_bsdf_sockets": {
             "Base Color": true,
             "Roughness": true,
@@ -119,41 +119,33 @@
           "has_gltf_occlusion_group": true,
           "textures": [
             {
-              "image": "Dragon_Capsule_Hull_v2_BaseColor",
+              "image": "Dragon_Capsule_Hull_v3_BaseColor",
               "size": [
-                2048,
-                2048
+                3072,
+                3072
               ],
               "colorspace": "sRGB"
             },
             {
-              "image": "Dragon_Capsule_Hull_v2_ORM",
+              "image": "Dragon_Capsule_Hull_v3_ORM",
               "size": [
-                2048,
-                2048
+                3072,
+                3072
               ],
               "colorspace": "Non-Color"
             },
             {
-              "image": "Dragon_Capsule_Hull_v2_Normal",
+              "image": "Dragon_Capsule_Hull_v3_Normal",
               "size": [
-                2048,
-                2048
-              ],
-              "colorspace": "Non-Color"
-            },
-            {
-              "image": "Dragon_Capsule_Hull_v2_ORM",
-              "size": [
-                2048,
-                2048
+                3072,
+                3072
               ],
               "colorspace": "Non-Color"
             }
           ]
         },
         {
-          "name": "Dragon_Glass_Optics_v2_Baked",
+          "name": "Dragon_Glass_Optics_v3_Baked",
           "wired_bsdf_sockets": {
             "Base Color": true,
             "Roughness": true,
@@ -164,7 +156,7 @@
           "has_gltf_occlusion_group": true,
           "textures": [
             {
-              "image": "Dragon_Glass_Optics_v2_BaseColor",
+              "image": "Dragon_Glass_Optics_v3_BaseColor",
               "size": [
                 512,
                 512
@@ -172,7 +164,7 @@
               "colorspace": "sRGB"
             },
             {
-              "image": "Dragon_Glass_Optics_v2_ORM",
+              "image": "Dragon_Glass_Optics_v3_ORM",
               "size": [
                 512,
                 512
@@ -180,15 +172,7 @@
               "colorspace": "Non-Color"
             },
             {
-              "image": "Dragon_Glass_Optics_v2_Normal",
-              "size": [
-                512,
-                512
-              ],
-              "colorspace": "Non-Color"
-            },
-            {
-              "image": "Dragon_Glass_Optics_v2_ORM",
+              "image": "Dragon_Glass_Optics_v3_Normal",
               "size": [
                 512,
                 512
@@ -198,7 +182,7 @@
           ]
         },
         {
-          "name": "Dragon_IDSS_Hardware_v2_Baked",
+          "name": "Dragon_IDSS_Hardware_v3_Baked",
           "wired_bsdf_sockets": {
             "Base Color": true,
             "Roughness": true,
@@ -209,7 +193,7 @@
           "has_gltf_occlusion_group": true,
           "textures": [
             {
-              "image": "Dragon_IDSS_Hardware_v2_Emissive",
+              "image": "Dragon_IDSS_Hardware_v3_Emissive",
               "size": [
                 2048,
                 2048
@@ -217,7 +201,7 @@
               "colorspace": "sRGB"
             },
             {
-              "image": "Dragon_IDSS_Hardware_v2_BaseColor",
+              "image": "Dragon_IDSS_Hardware_v3_BaseColor",
               "size": [
                 2048,
                 2048
@@ -225,7 +209,7 @@
               "colorspace": "sRGB"
             },
             {
-              "image": "Dragon_IDSS_Hardware_v2_ORM",
+              "image": "Dragon_IDSS_Hardware_v3_ORM",
               "size": [
                 2048,
                 2048
@@ -233,15 +217,7 @@
               "colorspace": "Non-Color"
             },
             {
-              "image": "Dragon_IDSS_Hardware_v2_Normal",
-              "size": [
-                2048,
-                2048
-              ],
-              "colorspace": "Non-Color"
-            },
-            {
-              "image": "Dragon_IDSS_Hardware_v2_ORM",
+              "image": "Dragon_IDSS_Hardware_v3_Normal",
               "size": [
                 2048,
                 2048
@@ -251,7 +227,7 @@
           ]
         },
         {
-          "name": "Dragon_Trunk_Solar_Baked",
+          "name": "Dragon_Trunk_Solar_v3_Baked",
           "wired_bsdf_sockets": {
             "Base Color": true,
             "Roughness": true,
@@ -262,34 +238,26 @@
           "has_gltf_occlusion_group": true,
           "textures": [
             {
-              "image": "Dragon_Trunk_Solar_BaseColor",
+              "image": "Dragon_Trunk_Solar_v3_BaseColor",
               "size": [
-                2048,
-                2048
+                4096,
+                4096
               ],
               "colorspace": "sRGB"
             },
             {
-              "image": "Dragon_Trunk_Solar_ORM",
+              "image": "Dragon_Trunk_Solar_v3_ORM",
               "size": [
-                2048,
-                2048
+                4096,
+                4096
               ],
               "colorspace": "Non-Color"
             },
             {
-              "image": "Dragon_Trunk_Solar_Normal",
+              "image": "Dragon_Trunk_Solar_v3_Normal",
               "size": [
-                2048,
-                2048
-              ],
-              "colorspace": "Non-Color"
-            },
-            {
-              "image": "Dragon_Trunk_Solar_ORM",
-              "size": [
-                2048,
-                2048
+                4096,
+                4096
               ],
               "colorspace": "Non-Color"
             }
@@ -590,46 +558,46 @@
     },
     "iss_harmony_ida": {
       "file": "iss_harmony_ida.glb",
-      "size_bytes": 6942016,
-      "size_mib": 6.62,
+      "size_bytes": 10896068,
+      "size_mib": 10.39,
       "draw_calls": 5,
-      "total_triangles": 53804,
-      "total_vertices": 68692,
+      "total_triangles": 72012,
+      "total_vertices": 100118,
       "missing_textures": 0,
       "overall_bounds_physics_zup": {
         "min": [
           -5.2,
           -54.25,
-          -30.5321
+          -30.5252
         ],
         "max": [
           34.992,
           54.25,
-          39.4321
+          39.4252
         ],
         "span_m": [
           40.192,
           108.5,
-          69.964
+          69.95
         ]
       },
       "meshes": [
         {
           "name": "ISS_IDA2_PMA2",
-          "triangles": 22540,
-          "vertices": 22257,
+          "triangles": 34232,
+          "vertices": 40289,
           "bounds_min_physics_zup": [
             -5.2,
-            -1.12,
-            -1.02
+            -1.135,
+            -1.025
           ],
           "bounds_max_physics_zup": [
             -2.04,
-            1.12,
-            1.83
+            1.135,
+            1.8571
           ],
           "materials": [
-            "ISS_IDA2_PMA2_v2_Baked"
+            "ISS_IDA2_PMA2_v3_Baked"
           ],
           "has_uv": true
         },
@@ -638,14 +606,14 @@
           "triangles": 672,
           "vertices": 1216,
           "bounds_min_physics_zup": [
-            -3.3638,
-            -51.425,
-            -18.4715
+            -3.366,
+            -51.428,
+            -18.472
           ],
           "bounds_max_physics_zup": [
-            13.9045,
-            51.425,
-            24.0561
+            13.907,
+            51.428,
+            24.0575
           ],
           "materials": [
             "ISS_iROSA_Arrays_Baked"
@@ -654,8 +622,8 @@
         },
         {
           "name": "ISS_SAW_Bronze",
-          "triangles": 640,
-          "vertices": 704,
+          "triangles": 896,
+          "vertices": 960,
           "bounds_min_physics_zup": [
             -4.6509,
             -54.15,
@@ -673,29 +641,29 @@
         },
         {
           "name": "ISS_Truss_Radiators",
-          "triangles": 11888,
-          "vertices": 22936,
+          "triangles": 15616,
+          "vertices": 30248,
           "bounds_min_physics_zup": [
-            -4.8132,
+            -4.973,
             -54.25,
-            -30.5321
+            -30.5252
           ],
           "bounds_max_physics_zup": [
             34.992,
             54.25,
-            39.4321
+            39.4252
           ],
           "materials": [
-            "ISS_Truss_Radiators_v2_Baked"
+            "ISS_Truss_Radiators_v3_Baked"
           ],
           "has_uv": true
         },
         {
           "name": "ISS_USOS_Modules",
-          "triangles": 18064,
-          "vertices": 21579,
+          "triangles": 20596,
+          "vertices": 27405,
           "bounds_min_physics_zup": [
-            -2.073,
+            -2.0888,
             -18.56,
             -1.94
           ],
@@ -712,7 +680,7 @@
       ],
       "materials": [
         {
-          "name": "ISS_IDA2_PMA2_v2_Baked",
+          "name": "ISS_IDA2_PMA2_v3_Baked",
           "wired_bsdf_sockets": {
             "Base Color": true,
             "Roughness": true,
@@ -723,7 +691,7 @@
           "has_gltf_occlusion_group": true,
           "textures": [
             {
-              "image": "ISS_IDA2_PMA2_v2_Emissive",
+              "image": "ISS_IDA2_PMA2_v3_Emissive",
               "size": [
                 2048,
                 2048
@@ -731,7 +699,7 @@
               "colorspace": "sRGB"
             },
             {
-              "image": "ISS_IDA2_PMA2_v2_BaseColor",
+              "image": "ISS_IDA2_PMA2_v3_BaseColor",
               "size": [
                 2048,
                 2048
@@ -739,7 +707,7 @@
               "colorspace": "sRGB"
             },
             {
-              "image": "ISS_IDA2_PMA2_v2_ORM",
+              "image": "ISS_IDA2_PMA2_v3_ORM",
               "size": [
                 2048,
                 2048
@@ -747,15 +715,7 @@
               "colorspace": "Non-Color"
             },
             {
-              "image": "ISS_IDA2_PMA2_v2_Normal",
-              "size": [
-                2048,
-                2048
-              ],
-              "colorspace": "Non-Color"
-            },
-            {
-              "image": "ISS_IDA2_PMA2_v2_ORM",
+              "image": "ISS_IDA2_PMA2_v3_Normal",
               "size": [
                 2048,
                 2048
@@ -776,34 +736,26 @@
           "has_gltf_occlusion_group": true,
           "textures": [
             {
-              "image": "ISS_iROSA_v2_BaseColor",
+              "image": "ISS_iROSA_v3_BaseColor",
               "size": [
-                1024,
-                1024
+                2048,
+                2048
               ],
               "colorspace": "sRGB"
             },
             {
-              "image": "ISS_iROSA_v2_ORM",
+              "image": "ISS_iROSA_v3_ORM",
               "size": [
-                1024,
-                1024
+                2048,
+                2048
               ],
               "colorspace": "Non-Color"
             },
             {
-              "image": "ISS_iROSA_v2_Normal",
+              "image": "ISS_iROSA_v3_Normal",
               "size": [
-                1024,
-                1024
-              ],
-              "colorspace": "Non-Color"
-            },
-            {
-              "image": "ISS_iROSA_v2_ORM",
-              "size": [
-                1024,
-                1024
+                2048,
+                2048
               ],
               "colorspace": "Non-Color"
             }
@@ -821,41 +773,33 @@
           "has_gltf_occlusion_group": true,
           "textures": [
             {
-              "image": "ISS_SAW_Bronze_v2_BaseColor",
+              "image": "ISS_SAW_Bronze_v3_BaseColor",
               "size": [
-                2048,
-                2048
+                3072,
+                3072
               ],
               "colorspace": "sRGB"
             },
             {
-              "image": "ISS_SAW_Bronze_v2_ORM",
+              "image": "ISS_SAW_Bronze_v3_ORM",
               "size": [
-                2048,
-                2048
+                3072,
+                3072
               ],
               "colorspace": "Non-Color"
             },
             {
-              "image": "ISS_SAW_Bronze_v2_Normal",
+              "image": "ISS_SAW_Bronze_v3_Normal",
               "size": [
-                2048,
-                2048
-              ],
-              "colorspace": "Non-Color"
-            },
-            {
-              "image": "ISS_SAW_Bronze_v2_ORM",
-              "size": [
-                2048,
-                2048
+                3072,
+                3072
               ],
               "colorspace": "Non-Color"
             }
           ]
         },
         {
-          "name": "ISS_Truss_Radiators_v2_Baked",
+          "name": "ISS_Truss_Radiators_v3_Baked",
           "wired_bsdf_sockets": {
             "Base Color": true,
             "Roughness": true,
@@ -866,7 +810,7 @@
           "has_gltf_occlusion_group": true,
           "textures": [
             {
-              "image": "ISS_Truss_Radiators_v2_BaseColor",
+              "image": "ISS_Truss_Radiators_v3_BaseColor",
               "size": [
                 2048,
                 2048
@@ -874,7 +818,7 @@
               "colorspace": "sRGB"
             },
             {
-              "image": "ISS_Truss_Radiators_v2_ORM",
+              "image": "ISS_Truss_Radiators_v3_ORM",
               "size": [
                 2048,
                 2048
@@ -882,15 +826,7 @@
               "colorspace": "Non-Color"
             },
             {
-              "image": "ISS_Truss_Radiators_v2_Normal",
-              "size": [
-                2048,
-                2048
-              ],
-              "colorspace": "Non-Color"
-            },
-            {
-              "image": "ISS_Truss_Radiators_v2_ORM",
+              "image": "ISS_Truss_Radiators_v3_Normal",
               "size": [
                 2048,
                 2048
@@ -911,34 +847,26 @@
           "has_gltf_occlusion_group": true,
           "textures": [
             {
-              "image": "ISS_USOS_Modules_v2_BaseColor",
+              "image": "ISS_USOS_Modules_v3_BaseColor",
               "size": [
-                2048,
-                2048
+                3072,
+                3072
               ],
               "colorspace": "sRGB"
             },
             {
-              "image": "ISS_USOS_Modules_v2_ORM",
+              "image": "ISS_USOS_Modules_v3_ORM",
               "size": [
-                2048,
-                2048
+                3072,
+                3072
               ],
               "colorspace": "Non-Color"
             },
             {
-              "image": "ISS_USOS_Modules_v2_Normal",
+              "image": "ISS_USOS_Modules_v3_Normal",
               "size": [
-                2048,
-                2048
-              ],
-              "colorspace": "Non-Color"
-            },
-            {
-              "image": "ISS_USOS_Modules_v2_ORM",
-              "size": [
-                2048,
-                2048
+                3072,
+                3072
               ],
               "colorspace": "Non-Color"
             }
@@ -965,7 +893,7 @@
         }
       },
       "corridor_audit": {
-        "petal_only_fwd_verts": 299,
+        "petal_only_fwd_verts": 311,
         "petal_min_x": -5.2,
         "petal_max_r": 0.5675,
         "corridor_violations_count": 0,
