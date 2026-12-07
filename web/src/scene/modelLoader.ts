@@ -106,9 +106,45 @@ export function loadSpacecraftAssets(maxAnisotropy = 8): Promise<LoadedSpacecraf
  * Produces lightweight scene-graph clones sharing underlying GPU geometries & 2K WebP textures,
  * and extracts the 16 named THRUSTER_00..THRUSTER_15 nozzle-lip transforms in Dragon local space.
  */
+function cloneForNewContext(root: THREE.Object3D): void {
+  const texCache = new Map<THREE.Texture, THREE.Texture>();
+  const cloneTex = (t: THREE.Texture | null | undefined): THREE.Texture | null => {
+    if (!t) return null;
+    let c = texCache.get(t);
+    if (!c) {
+      c = t.clone();
+      c.needsUpdate = true;
+      texCache.set(t, c);
+    }
+    return c;
+  };
+  const cloneMat = (m: THREE.Material): THREE.Material => {
+    const cm = m.clone();
+    if (cm instanceof THREE.MeshStandardMaterial || cm instanceof THREE.MeshPhysicalMaterial) {
+      cm.map = cloneTex(cm.map);
+      cm.normalMap = cloneTex(cm.normalMap);
+      cm.roughnessMap = cloneTex(cm.roughnessMap);
+      cm.metalnessMap = cloneTex(cm.metalnessMap);
+      cm.aoMap = cloneTex(cm.aoMap);
+      cm.emissiveMap = cloneTex(cm.emissiveMap);
+      cm.needsUpdate = true;
+    }
+    return cm;
+  };
+  root.traverse((obj) => {
+    if ((obj as THREE.Mesh).isMesh) {
+      const mesh = obj as THREE.Mesh;
+      mesh.geometry = mesh.geometry.clone();
+      mesh.material = Array.isArray(mesh.material) ? mesh.material.map(cloneMat) : cloneMat(mesh.material);
+    }
+  });
+}
+
 export function cloneSpacecraftAssets(assets: LoadedSpacecraftAssets): ClonedSpacecraftAssets {
   const dragon = assets.dragonScene.clone(true);
   const iss = assets.issScene.clone(true);
+  cloneForNewContext(dragon);
+  cloneForNewContext(iss);
 
   dragon.updateMatrixWorld(true);
   iss.updateMatrixWorld(true);

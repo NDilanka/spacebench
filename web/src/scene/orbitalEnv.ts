@@ -130,7 +130,13 @@ export function loadNasaEarthTextures(): Promise<EarthTextures> {
         throw err;
       });
   }
-  return cachedEarthTexturesPromise;
+  return cachedEarthTexturesPromise.then(({ day, clouds, specular, night }) => {
+    const cDay = day.clone(); cDay.needsUpdate = true;
+    const cClouds = clouds.clone(); cClouds.needsUpdate = true;
+    const cSpec = specular.clone(); cSpec.needsUpdate = true;
+    const cNight = night.clone(); cNight.needsUpdate = true;
+    return { day: cDay, clouds: cClouds, specular: cSpec, night: cNight };
+  });
 }
 
 export interface EarthHorizonHandle {

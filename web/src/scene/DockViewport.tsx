@@ -534,23 +534,29 @@ export const DockViewport: React.FC<DockViewportProps> = ({
       broadcastPass.dispose();
       composer.dispose();
       renderer.dispose();
+      renderer.forceContextLoss();
       if (renderer.domElement.parentNode === container) {
         container.removeChild(renderer.domElement);
       }
     };
   }, [viewportId]);
 
-  // Rebuild spacecraft/station/corridor/trail meshes whenever a new SimulatedFlight finishes loading,
-  // and asynchronously attach the cached Blender 5.3.0 v2 1:1 PBR GLB spacecraft clones.
+  const flightReplayKey = flight ? `${flight.replay.id}:${flight.brief.tier}:${flight.replay.seed}` : null;
+  const flightRef = useRef<SimulatedFlight | null>(flight);
+  flightRef.current = flight;
+
+  // Rebuild spacecraft/station/corridor/trail meshes ONLY when switching to a different flight/scenario,
+  // so interactive turn-by-turn stepping in Tab 3 never tears down or reloads the 3D scene/GLB!
   useEffect(() => {
     const scene = sceneRef.current;
+    const curFlight = flightRef.current;
     if (!scene) return;
     rigRef.current?.dispose();
     rigRef.current = null;
     setGlbLoaded(false);
-    if (!flight) return;
+    if (!curFlight) return;
 
-    const rig = buildSpaceScene(scene, flight.brief, flight);
+    const rig = buildSpaceScene(scene, curFlight.brief, curFlight);
     rigRef.current = rig;
 
     let cancelled = false;
@@ -569,7 +575,7 @@ export const DockViewport: React.FC<DockViewportProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [flight]);
+  }, [flightReplayKey]);
 
   const activeFrame = sample?.frame;
   const firingCount = sample ? sample.thrusterActive.filter((v) => v > 0.01).length : 0;
@@ -690,18 +696,18 @@ export const DockViewport: React.FC<DockViewportProps> = ({
           pointerEvents: 'none',
           display: 'flex',
           alignItems: 'center',
-          gap: 6,
-          padding: '3px 8px',
-          background: 'rgba(6, 7, 10, 0.72)',
-          border: '1px solid rgba(172, 149, 255, 0.35)',
-          borderRadius: 4,
+          gap: 7,
+          padding: '3px 9px',
+          background: 'rgba(5, 6, 8, 0.78)',
+          border: '1px solid rgba(255, 255, 255, 0.22)',
+          borderRadius: 2,
         }}
       >
-        <span className="sb-micro" style={{ color: '#E8E6F0', letterSpacing: '0.12em', fontWeight: 700 }}>
+        <span className="sb-micro" style={{ color: '#F4F6F9', letterSpacing: '0.14em', fontWeight: 700 }}>
           SIMULATION
         </span>
-        <span className="sb-micro" style={{ color: 'var(--sb-fg-3)' }}>
-          {hudOrbital.regime} · EV{hudEv100.toFixed(1)}
+        <span className="sb-micro" style={{ color: 'rgba(255, 255, 255, 0.52)' }}>
+          SPACEBENCH 6-DOF WASM · {hudOrbital.regime}
         </span>
       </div>
 
