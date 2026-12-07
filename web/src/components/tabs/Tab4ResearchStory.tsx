@@ -82,41 +82,48 @@ export const Tab4ResearchStory: React.FC = () => {
   }
 
   const h = metrics.headline;
+  const j = metrics.judge30;
+  const g = metrics.gencap;
   const tiers = [1, 2, 3, 4, 5, 6].map((t) => metrics.per_tier_pooled[String(t)]);
+  const full36Frontier = metrics.frontier_dec2026.rows.filter((r) => !r.is_pilot);
 
   return (
     <div className="t4-scroll">
       <div className="t4-container">
-        {/* SECTION 1: HEADLINE SUMMARY */}
+        {/* SECTION 1: HEADLINE SUMMARY & MANDATORY ATTRIBUTION */}
         <section style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', flexWrap: 'wrap', gap: 12 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 12 }}>
             <div>
               <div className="sb-micro" style={{ color: 'var(--sb-fg-3)', marginBottom: 4 }}>
-                HALO AUTONOMOUS RENDEZVOUS RESEARCH REPORT · FROZEN RUST PHYSICS ENGINE
+                HALO FT-HF TECHNICAL WRITEUP · TEAM LEAD: {metrics.team_lead} · FROZEN SPACEBENCH FFI {h.ffi_commit}
               </div>
               <h1
                 className="hd-display"
                 style={{ margin: 0, fontSize: 30, letterSpacing: '0.07em', color: 'var(--sb-fg)' }}
               >
-                TEACHING A 4B LANGUAGE MODEL 6-DOF SPACECRAFT DOCKING FOR $112
+                TEACHING A 4B MODEL 6-DOF SPACECRAFT DOCKING FOR ~$115 HF COMPUTE
               </h1>
             </div>
-            <span className="hd-tag hd-tag--mint">
-              REV {h.adapter_rev} · {h.parity_matches}/{h.parity_total} BIT-EXACT PARITY
-            </span>
+            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+              <span className="hd-tag">TEAM LEAD: {metrics.team_lead}</span>
+              <span className="hd-tag hd-tag--mint">
+                REV {h.adapter_rev} · {h.ffi_parity_test180}+{h.ffi_parity_judge30} FULL FFI · {h.wasm_sampled_verified} WASM VERIFIED
+              </span>
+            </div>
           </div>
 
-          <p style={{ margin: 0, maxWidth: 920, color: 'var(--sb-fg-2)', fontSize: 13.5, lineHeight: 1.55 }}>
-            Using targeted interactive DAgger with verified recovery tails and anti-chatter filtering on the frozen
-            SpaceBench 6-DOF orbital simulator, a single LoRA adapter (r=64, alpha=128) lifts Qwen3-4B-Instruct-2507
-            from 0/180 (0.0%) to 246/540 (45.56%, seed-clustered 95% CI [39.86%, 51.25%]) strict dockings across
-            three repeated evaluations of the sealed 180-flight test split, while retaining general math capability
-            (GSM8K 89.54%, -0.30 pp vs base, p=0.741).
+          <p style={{ margin: 0, maxWidth: 980, color: 'var(--sb-fg-2)', fontSize: 13.5, lineHeight: 1.55 }}>
+            Using interactive DAgger takeover mining, anti-chatter filtering, and self-distilled general replay on the
+            frozen SpaceBench 6-DOF simulator, a single LoRA adapter (r=64, alpha=128) lifts Qwen3-4B-Instruct-2507 from
+            0/180 (0.0%) to 246/540 (45.56%, 180 held-out scenarios repeated 3 times; scenario-clustered 95% CI
+            [39.86%, 51.25%]) strict dockings, transfers to 14/30 (46.67%) on fresh unseen judge-30 scenarios
+            (p=0.000122), and beats Dec 2026 zero-shot frontier baselines on the paired 36-scenario slice — including
+            gpt-6.2-sol (10/36; 0/24 on hard tiers T3–T6) and 9x larger qwen4-35b-a3b (0/36).
           </p>
 
           <div className="t4-kpi-grid">
             <div className="t4-kpi-cell">
-              <span className="sb-micro">HELD-OUT TEST-180 ×3</span>
+              <span className="sb-micro">180 SCENARIOS ×3 REPEATS</span>
               <span className="t4-kpi-num" style={{ color: 'var(--sb-mint)' }}>
                 {h.r2_pooled_rate.toFixed(2)}%
               </span>
@@ -125,79 +132,162 @@ export const Tab4ResearchStory: React.FC = () => {
               </span>
             </div>
             <div className="t4-kpi-cell">
-              <span className="sb-micro">VALID ACTION SYNTAX</span>
-              <span className="t4-kpi-num">{h.r2_valid_rate.toFixed(3)}%</span>
+              <span className="sb-micro">FRESH UNSEEN JUDGE-30</span>
+              <span className="t4-kpi-num" style={{ color: 'var(--sb-mint)' }}>
+                {j.r2_rate.toFixed(2)}%
+              </span>
               <span className="sb-micro" style={{ color: 'var(--sb-fg-3)' }}>
-                {h.r2_valid_turns.toLocaleString()}/{h.r2_total_turns.toLocaleString()} TURNS
+                {j.r2_strict}/{j.n} VS 0/30 · P={j.mcnemar_p}
               </span>
             </div>
             <div className="t4-kpi-cell">
-              <span className="sb-micro">GSM8K RETAINED (N=1,319)</span>
-              <span className="t4-kpi-num">{metrics.gencap.gsm8k_r2.toFixed(2)}%</span>
+              <span className="sb-micro">PAIRED 36-FLIGHT FRONTIER</span>
+              <span className="t4-kpi-num">16/13/13 vs 10</span>
               <span className="sb-micro" style={{ color: 'var(--sb-fg-3)' }}>
-                BASE {metrics.gencap.gsm8k_base}% · R1 {metrics.gencap.gsm8k_r1}%
+                GPT-6.2-SOL 0/24 T3–T6 · QWEN4 0/36
               </span>
             </div>
             <div className="t4-kpi-cell">
-              <span className="sb-micro">MID-BAND CHATTER CUT</span>
+              <span className="sb-micro">4-DOMAIN GENCAP RETENTION</span>
               <span className="t4-kpi-num">
-                {metrics.antichatter_dev60.midband_large_burn_r1.toFixed(1)}% → {metrics.antichatter_dev60.midband_large_burn_r2.toFixed(1)}%
+                {g.gsm8k_r2.toFixed(1)}% / {g.bfcl_r2.toFixed(1)}%
               </span>
               <span className="sb-micro" style={{ color: 'var(--sb-fg-3)' }}>
-                DEV-60 BURNS ≥ 1,500 N·S
+                GSM8K / BFCL V3 · {g.total_dock_leaks}/{g.total_dock_leak_prompts.toLocaleString()} LEAKS
               </span>
             </div>
             <div className="t4-kpi-cell">
-              <span className="sb-micro">TOTAL GPU COMPUTE</span>
-              <span className="t4-kpi-num">${h.total_gpu_spend_usd.toFixed(0)}</span>
+              <span className="sb-micro">HF TRAINING & EVAL SPEND</span>
+              <span className="t4-kpi-num">~${h.hf_gpu_spend_usd}</span>
               <span className="sb-micro" style={{ color: 'var(--sb-fg-3)' }}>
-                COCHRAN Q={h.cochrans_q} (P={h.cochrans_p})
+                1× H200 · VALID {h.r2_valid_rate.toFixed(3)}%
               </span>
             </div>
           </div>
         </section>
 
-        {/* SECTION 2: CAMPAIGN PROGRESSION & PER-TIER BREAKDOWN (PURE VECTOR SVG) */}
+        {/* SECTION 2: DEC 2026 ZERO-SHOT FRONTIER BASELINES (PUBLIC-SAFE) */}
+        <section className="t4-card">
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+            <div>
+              <span className="sb-label">DEC 2026 ZERO-SHOT FRONTIER BASELINES · PAIRED 36-SCENARIO SLICE</span>
+              <div className="sb-micro" style={{ color: 'var(--sb-fg-3)', marginTop: 2 }}>
+                IDENTICAL {metrics.frontier_dec2026.slice.toUpperCase()} · FROZEN FFI {metrics.frontier_dec2026.ffi_commit} · BUDGET ABORTS EXCLUDED FROM DENOMINATORS
+              </div>
+            </div>
+            <span className="hd-tag hd-tag--mint">HARD TIERS T3–T6: R2 7–0 (P=0.0156), 3–0, 5–0 VS GPT-6.2-SOL</span>
+          </div>
+
+          {/* Horizontal comparison bar visual for Full-36 completed runs */}
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr', gap: 6, padding: '4px 0 6px' }}>
+            {full36Frontier.map((r) => (
+              <div
+                key={r.model}
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: '260px minmax(0, 1fr) 150px',
+                  alignItems: 'center',
+                  gap: 12,
+                }}
+              >
+                <span className="sb-mono" style={{ fontSize: 11.5, color: r.is_ours ? 'var(--sb-fg)' : 'var(--sb-fg-2)' }}>
+                  {r.model}
+                </span>
+                <div style={{ height: 10, background: 'rgba(255,255,255,0.06)', position: 'relative' }}>
+                  <div
+                    style={{
+                      width: `${Math.max(r.rate > 0 ? 2 : 0, (r.rate / 50) * 100)}%`,
+                      height: '100%',
+                      background: r.is_ours ? 'var(--sb-mint)' : r.rate > 0 ? 'rgba(244,246,249,0.55)' : 'var(--sb-alert)',
+                    }}
+                  />
+                </div>
+                <span className="sb-mono" style={{ fontSize: 11, textAlign: 'right', color: r.is_ours ? 'var(--sb-mint)' : 'var(--sb-fg-2)' }}>
+                  {r.strict}/{r.completed} ({r.rate.toFixed(1)}%) · T3–6 {r.t3_t6}
+                </span>
+              </div>
+            ))}
+          </div>
+
+          <div style={{ overflowX: 'auto' }}>
+            <table className="t4-table">
+              <thead>
+                <tr>
+                  <th>MODEL</th>
+                  <th>PROVIDER</th>
+                  <th>SCOPE</th>
+                  <th>STRICT DOCKED</th>
+                  <th>T1–T2</th>
+                  <th>HARD T3–T6</th>
+                  <th>COST / NOTES</th>
+                </tr>
+              </thead>
+              <tbody>
+                {metrics.frontier_dec2026.rows.map((r) => (
+                  <tr key={r.model}>
+                    <td style={{ color: r.is_ours ? 'var(--sb-mint)' : 'var(--sb-fg)', fontWeight: r.is_ours ? 600 : 400 }}>
+                      {r.model}
+                    </td>
+                    <td style={{ color: 'var(--sb-fg-3)' }}>{r.provider}</td>
+                    <td style={{ color: r.is_pilot ? 'var(--sb-amber)' : 'var(--sb-fg-2)' }}>{r.scope}</td>
+                    <td style={{ color: r.is_ours ? 'var(--sb-mint)' : r.strict > 0 ? 'var(--sb-fg)' : 'var(--sb-alert)' }}>
+                      {r.strict}/{r.completed} ({r.rate.toFixed(1)}%)
+                    </td>
+                    <td>{r.t1_t2}</td>
+                    <td style={{ color: r.is_ours ? 'var(--sb-mint)' : 'var(--sb-fg-2)' }}>{r.t3_t6}</td>
+                    <td style={{ color: 'var(--sb-fg-3)' }}>{r.cost}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <div className="sb-micro" style={{ color: 'var(--sb-fg-3)', lineHeight: 1.5 }}>
+            *PILOT NOTE: Budget/latency-gated pilots (mistral-large-4 T2 cut after 84 min at ~20–25 s/turn; claude-haiku-5.5,
+            claude-opus-5.5, gpt-4.1 capped by per-provider budget) exclude incomplete episodes from denominators. Every
+            completed frontier episode is deterministically replay-verified on frozen FFI {metrics.frontier_dec2026.ffi_commit}.
+          </div>
+        </section>
+
+        {/* SECTION 3: SAME-SPLIT DEV-60 PROGRESSION, TEST-180 x3 & PER-TIER BREAKDOWN */}
         <section className="t4-two-col">
-          {/* Chart A: Campaign Progression */}
+          {/* Chart A: Same-split dev-60 vs sealed test-180 x3 & Judge-30 */}
           <div className="t4-card">
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <span className="sb-label">CAMPAIGN PROGRESSION · STRICT DOCKING RATE (95% CI)</span>
-              <span className="sb-micro">DEV SPLITS | HELD-OUT TEST-180 ×3</span>
+              <span className="sb-label">SAME-SPLIT DEV-60 PROGRESSION & SEALED FINAL BENCHMARKS (95% CI)</span>
+              <span className="sb-micro">DEV-60: 2→7→20→20 · BURNS 63.8%→23.2%</span>
             </div>
-            <svg viewBox="0 0 680 240" style={{ width: '100%', height: 'auto', display: 'block' }}>
-              {/* Horizontal grid lines */}
+            <svg viewBox="0 0 740 245" style={{ width: '100%', height: 'auto', display: 'block' }}>
               {[0, 20, 40, 60].map((pct) => {
-                const y = 192 - (pct / 60) * 156;
+                const y = 192 - (pct / 65) * 156;
                 return (
                   <g key={pct}>
-                    <line x1={38} y1={y} x2={668} y2={y} stroke="rgba(255,255,255,0.08)" strokeWidth={1} />
+                    <line x1={38} y1={y} x2={728} y2={y} stroke="rgba(255,255,255,0.08)" strokeWidth={1} />
                     <text x={32} y={y + 3} textAnchor="end" fill="#636b78" fontSize={9.5} fontFamily="Geist Mono, monospace">
                       {pct}%
                     </text>
                   </g>
                 );
               })}
-              {/* Split boundary between dev (indices 0..4) and held-out test-180 (indices 5..9) */}
+              {/* Split boundary between same-split dev-60 (0..4) and sealed final splits (5..10) */}
               <line x1={352} y1={24} x2={352} y2={196} stroke="rgba(255,255,255,0.28)" strokeDasharray="3 3" />
-              <text x={194} y={18} textAnchor="middle" fill="#636b78" fontSize={9} fontFamily="Geist Mono, monospace">
-                ITERATION SPLITS (DEV-60 / DEV-180)
+              <text x={194} y={18} textAnchor="middle" fill="#636b78" fontSize={8.8} fontFamily="Geist Mono, monospace">
+                SAME-SPLIT DEV-60 (0→2→7→20→20 / 60)
               </text>
-              <text x={512} y={18} textAnchor="middle" fill="#f4f6f9" fontSize={9} fontFamily="Geist Mono, monospace">
-                SEALED HELD-OUT TEST-180 (REPEATS: 3)
+              <text x={542} y={18} textAnchor="middle" fill="#f4f6f9" fontSize={8.8} fontFamily="Geist Mono, monospace">
+                SEALED TEST-180 (×3 REPEATS) & FRESH JUDGE-30
               </text>
 
               {metrics.stages.map((st, idx) => {
-                const slotW = 62.5;
+                const slotW = 62;
                 const x = 44 + idx * slotW;
                 const barW = 36;
                 const pct = st.rate * 100;
-                const hBar = Math.max(1.5, (pct / 60) * 156);
+                const hBar = Math.max(1.5, (pct / 65) * 156);
                 const y = 192 - hBar;
-                const ciLoY = 192 - ((st.ci_lo * 100) / 60) * 156;
-                const ciHiY = 192 - ((st.ci_hi * 100) / 60) * 156;
-                const isPooled = idx === metrics.stages.length - 1;
-                const fill = isPooled
+                const ciLoY = 192 - ((st.ci_lo * 100) / 65) * 156;
+                const ciHiY = 192 - ((st.ci_hi * 100) / 65) * 156;
+                const isHighlight = idx >= metrics.stages.length - 2;
+                const fill = isHighlight
                   ? '#2ce59b'
                   : st.is_test
                     ? st.k === 0
@@ -208,7 +298,6 @@ export const Tab4ResearchStory: React.FC = () => {
                 return (
                   <g key={st.label}>
                     <rect x={x} y={y} width={barW} height={hBar} fill={fill} />
-                    {/* 95% CI Whisker */}
                     <line x1={x + barW / 2} y1={ciHiY} x2={x + barW / 2} y2={ciLoY} stroke="#f4f6f9" strokeWidth={1.1} />
                     <line x1={x + barW / 2 - 4} y1={ciHiY} x2={x + barW / 2 + 4} y2={ciHiY} stroke="#f4f6f9" strokeWidth={1.1} />
                     <line x1={x + barW / 2 - 4} y1={ciLoY} x2={x + barW / 2 + 4} y2={ciLoY} stroke="#f4f6f9" strokeWidth={1.1} />
@@ -216,30 +305,35 @@ export const Tab4ResearchStory: React.FC = () => {
                       x={x + barW / 2}
                       y={Math.min(y, ciHiY) - 6}
                       textAnchor="middle"
-                      fill={isPooled ? '#2ce59b' : '#f4f6f9'}
-                      fontSize={9.5}
-                      fontWeight={isPooled ? 700 : 500}
+                      fill={isHighlight ? '#2ce59b' : '#f4f6f9'}
+                      fontSize={9}
+                      fontWeight={isHighlight ? 700 : 500}
                       fontFamily="Geist Mono, monospace"
                     >
                       {pct.toFixed(1)}%
                     </text>
-                    <text x={x + barW / 2} y={208} textAnchor="middle" fill="#9ba3b0" fontSize={8.5} fontFamily="Geist Mono, monospace">
+                    <text x={x + barW / 2} y={208} textAnchor="middle" fill="#9ba3b0" fontSize={8} fontFamily="Geist Mono, monospace">
                       {lines[0]}
                     </text>
-                    <text x={x + barW / 2} y={219} textAnchor="middle" fill="#636b78" fontSize={8} fontFamily="Geist Mono, monospace">
+                    <text x={x + barW / 2} y={219} textAnchor="middle" fill="#636b78" fontSize={7.8} fontFamily="Geist Mono, monospace">
                       {lines[2] ?? lines[1]}
                     </text>
                   </g>
                 );
               })}
             </svg>
+            <div className="sb-micro" style={{ color: 'var(--sb-fg-2)', lineHeight: 1.45 }}>
+              SAME-SPLIT DEV-60 DIAGNOSIS: R1 & R2 both dock 20/60 (33.3%), while R2 cuts mid-band large burns (≥1,500 N·s)
+              from 63.76% → 23.18%, drops fuel-exhaustion failures from 34/60 (56.7%) → 11/60 (18.3%), and recovers GSM8K
+              from 79.45% → 89.54%.
+            </div>
           </div>
 
           {/* Chart B: Per-Tier Breakdown Table */}
           <div className="t4-card">
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <span className="sb-label">HELD-OUT TEST-180 PER-TIER BREAKDOWN</span>
-              <span className="sb-micro">POOLED N=90/TIER</span>
+              <span className="sb-label">180 HELD-OUT SCENARIOS ×3 · PER-TIER BREAKDOWN</span>
+              <span className="sb-micro">30 SCENARIOS/TIER ×3 = 90</span>
             </div>
             <table className="t4-table">
               <thead>
@@ -294,90 +388,135 @@ export const Tab4ResearchStory: React.FC = () => {
               <span>D2: 85/180 (47.2%)</span>
               <span>D3: 83/180 (46.1%)</span>
             </div>
+            <div className="sb-micro" style={{ color: 'var(--sb-fg-3)' }}>
+              FRESH JUDGE-30 (SEEDS 1,000,000–1,000,004): 14/30 (46.67%) VS BASE 0/30 · 6,812/6,812 VALID · 60/60 FFI EXACT
+            </div>
           </div>
         </section>
 
-        {/* SECTION 3: ANTI-CHATTER, GENCAP & TRANSPARENT LIMITATIONS */}
+        {/* SECTION 4: OFFICIAL RESCORED 4-DOMAIN GENCAP & HONEST LIMITS */}
         <section className="t4-two-col">
           <div className="t4-card">
-            <span className="sb-label">ANTI-CHATTER & GENERAL CAPABILITY PRESERVATION</span>
+            <span className="sb-label">4-DOMAIN GENERAL-CAPABILITY AUDIT (OFFICIAL RESCORED IFEVAL · 0/1,541 LEAKS)</span>
             <table className="t4-table">
               <thead>
                 <tr>
-                  <th>METRIC</th>
-                  <th>SPLIT</th>
-                  <th>BEFORE / BASE</th>
+                  <th>BENCHMARK</th>
+                  <th>SAMPLE</th>
+                  <th>BASE 4B</th>
                   <th>DAGGER R2</th>
-                  <th>DELTA</th>
+                  <th>DELTA / P</th>
                 </tr>
               </thead>
               <tbody>
                 <tr>
-                  <td>Mid-band large burns (≥1.5 kN·s)</td>
-                  <td style={{ color: 'var(--sb-fg-3)' }}>dev-60</td>
-                  <td>{metrics.antichatter_dev60.midband_large_burn_r1.toFixed(2)}% (R1)</td>
-                  <td style={{ color: 'var(--sb-mint)' }}>{metrics.antichatter_dev60.midband_large_burn_r2.toFixed(2)}%</td>
-                  <td style={{ color: 'var(--sb-mint)' }}>-40.58 pp</td>
+                  <td>GSM8K exact accuracy</td>
+                  <td style={{ color: 'var(--sb-fg-3)' }}>n=1,319</td>
+                  <td>{g.gsm8k_base.toFixed(2)}% (R1 {g.gsm8k_r1.toFixed(2)}%)</td>
+                  <td style={{ color: 'var(--sb-mint)' }}>{g.gsm8k_r2.toFixed(2)}%</td>
+                  <td>{g.gsm8k_delta.toFixed(2)} pp (p={g.gsm8k_p})</td>
                 </tr>
                 <tr>
-                  <td>Fuel exhaustion failures</td>
-                  <td style={{ color: 'var(--sb-fg-3)' }}>dev-60</td>
-                  <td>{metrics.antichatter_dev60.fuel_exhaustion_r1.toFixed(2)}% (R1)</td>
-                  <td style={{ color: 'var(--sb-mint)' }}>{metrics.antichatter_dev60.fuel_exhaustion_r2.toFixed(2)}%</td>
-                  <td style={{ color: 'var(--sb-mint)' }}>-38.34 pp</td>
+                  <td>BFCL v3 tool-use (custom JSON)</td>
+                  <td style={{ color: 'var(--sb-fg-3)' }}>n=400</td>
+                  <td>{g.bfcl_base.toFixed(2)}%</td>
+                  <td style={{ color: 'var(--sb-mint)' }}>{g.bfcl_r2.toFixed(2)}%</td>
+                  <td style={{ color: 'var(--sb-mint)' }}>+{g.bfcl_delta.toFixed(2)} pp (p={g.bfcl_p})</td>
                 </tr>
                 <tr>
-                  <td>GSM8K exact accuracy (n=1,319)</td>
-                  <td style={{ color: 'var(--sb-fg-3)' }}>GenCap</td>
-                  <td>{metrics.gencap.gsm8k_base.toFixed(2)}% (R1: {metrics.gencap.gsm8k_r1.toFixed(2)}%)</td>
-                  <td style={{ color: 'var(--sb-mint)' }}>{metrics.gencap.gsm8k_r2.toFixed(2)}%</td>
-                  <td>-0.30 pp (p=0.741)</td>
+                  <td>MMLU subset (max_tokens=256)</td>
+                  <td style={{ color: 'var(--sb-fg-3)' }}>n=500</td>
+                  <td>{g.mmlu_base_256.toFixed(2)}%</td>
+                  <td>{g.mmlu_r2_256.toFixed(2)}%</td>
+                  <td style={{ color: 'var(--sb-fg-2)' }}>{g.mmlu_delta_256.toFixed(2)} pp (p={g.mmlu_p})</td>
                 </tr>
                 <tr>
-                  <td>MMLU subset accuracy (n=500)</td>
-                  <td style={{ color: 'var(--sb-fg-3)' }}>GenCap</td>
-                  <td>{metrics.gencap.mmlu_base.toFixed(2)}%</td>
-                  <td>{metrics.gencap.mmlu_r2.toFixed(2)}%</td>
-                  <td style={{ color: 'var(--sb-fg-2)' }}>-2.00 pp (4-item)</td>
+                  <td>Official Google IFEval (strict)</td>
+                  <td style={{ color: 'var(--sb-fg-3)' }}>n=541</td>
+                  <td>{g.ifeval_strict_base.toFixed(2)}%</td>
+                  <td>{g.ifeval_strict_r2.toFixed(2)}%</td>
+                  <td style={{ color: 'var(--sb-amber)' }}>{g.ifeval_strict_delta.toFixed(2)} pp (p={g.ifeval_strict_p.toFixed(4)})</td>
                 </tr>
                 <tr>
-                  <td>Plain chat action-grammar leaks</td>
+                  <td>Official Google IFEval (loose)</td>
+                  <td style={{ color: 'var(--sb-fg-3)' }}>n=541</td>
+                  <td>{g.ifeval_loose_base.toFixed(2)}%</td>
+                  <td>{g.ifeval_loose_r2.toFixed(2)}%</td>
+                  <td style={{ color: 'var(--sb-amber)' }}>{g.ifeval_loose_delta.toFixed(2)} pp (p={g.ifeval_loose_p.toFixed(4)})</td>
+                </tr>
+                <tr>
+                  <td>Plain chat (UltraChat) dock leaks</td>
                   <td style={{ color: 'var(--sb-fg-3)' }}>n=100</td>
                   <td>0 / 100</td>
                   <td style={{ color: 'var(--sb-mint)' }}>0 / 100</td>
-                  <td style={{ color: 'var(--sb-mint)' }}>0 leaks</td>
+                  <td style={{ color: 'var(--sb-mint)' }}>0 / 1,541 total leaks</td>
                 </tr>
               </tbody>
             </table>
           </div>
 
           <div className="t4-card">
-            <span className="sb-label">TRANSPARENT DISCLOSURES & REMAINING CHALLENGES</span>
+            <span className="sb-label">HONEST LIMITS, PARTIAL OBSERVABILITY & VERIFICATION SCOPE</span>
             <ul style={{ margin: 0, paddingLeft: 16, display: 'flex', flexDirection: 'column', gap: 7, color: 'var(--sb-fg-2)', fontSize: 12.5, lineHeight: 1.5 }}>
               <li>
-                <strong style={{ color: 'var(--sb-fg)' }}>Tier 4 remains hard (1/90, 1.1%):</strong> Thruster
-                degradation unlocked its first held-out strict dock in Draw 3 (seed 3023), while most Tier 4 runs
-                still exhaust propellant fighting coupled thrust asymmetry.
+                <strong style={{ color: 'var(--sb-fg)' }}>Tier 4 partial-observability bottleneck (1/90, 1.1%):</strong>{' '}
+                The student observes only 4 prior turns (<code className="sb-mono">history_turns=4</code>), whereas{' '}
+                <code className="sb-mono">rule:4</code> integrates up to 24 probe samples (
+                <code className="sb-mono">STUCK_ID_MAX_SAMPLES=24</code>) plus persistent{' '}
+                <code className="sb-mono">Kalman1D</code> state to identify the stuck-on thruster. Inspect representative
+                failure <code className="sb-mono">T4·3001</code> alongside strict dock <code className="sb-mono">T6·3016</code> in Tabs 1–2.
               </li>
               <li>
-                <strong style={{ color: 'var(--sb-fg)' }}>Tier 5 nav blackout (8/90, 8.9%):</strong> Intermittent
-                navigation dropouts remain an open gap versus deterministic rule:4 (30/30).
+                <strong style={{ color: 'var(--sb-fg)' }}>Tier 5 failed-off jets (8/90, 8.9%) & IFEval trade-off:</strong>{' '}
+                Dynamic jet failures remain hard vs rule:4 (30/30), and official Google IFEval shows a modest loose
+                instruction-following trade-off (-4.07 pp, p=0.0092) rather than zero regression.
               </li>
               <li>
-                <strong style={{ color: 'var(--sb-fg)' }}>Evaluation protocol:</strong> Sealed test-180 seeds
-                (3000–3029 × T1–T6) were never used in SFT, DAgger rollouts, or selection. Three full passes (n=540)
-                show no draw drift (Cochran Q=0.975, p=0.6142) and 720/720 bit-exact Rust FFI parity.
+                <strong style={{ color: 'var(--sb-fg)' }}>Exact verification scope (non-cryptographic FNV-1a):</strong>{' '}
+                All <strong>720</strong> model replays (test-180 ×3 + Base) plus <strong>60</strong> judge-30 runs are
+                deterministically replay-verified against the frozen Rust FFI (SHA-256{' '}
+                <code className="sb-mono" style={{ fontSize: 10.5 }}>{h.ffi_sha256.slice(0, 14)}…</code>);{' '}
+                <strong>36 stratified flights</strong> (6 shards × 6 tiers) were additionally batch-verified in-browser
+                Wasm via 5-stream non-cryptographic FNV-1a state hashes, and any selected flight re-simulates live in Wasm.
               </li>
               <li>
-                <strong style={{ color: 'var(--sb-fg)' }}>Frozen simulator integrity:</strong> Every replay in this
-                demo executes the compiled Rust SpaceBench Wasm engine directly in your browser (FFI SHA256{' '}
-                <code className="sb-mono" style={{ fontSize: 10.5 }}>{h.ffi_sha256.slice(0, 14)}…</code>).
+                <strong style={{ color: 'var(--sb-fg)' }}>Repeat-draw statistics:</strong> The 540 evaluated runs are{' '}
+                <strong>180 held-out scenarios repeated 3 times</strong> (43 pass all 3 draws, 37 pass 2×, 43 pass 1×,
+                57 pass 0×; Cochran Q=0.975, p=0.6142) — not 540 independent scenarios.
               </li>
             </ul>
           </div>
         </section>
 
-        {/* SECTION 4: INTERACTIVE 100-ROW SANITIZED TRAINING-DATA BROWSER */}
+        {/* SECTION 5: MANDATORY PLATFORMS USED & ATTRIBUTION */}
+        <section className="t4-card">
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+            <span className="sb-label">PLATFORMS USED & COMPETITION ATTRIBUTION</span>
+            <span className="hd-tag">TEAM LEAD: {metrics.team_lead} · HALO FT-HF SUBMISSION</span>
+          </div>
+          <div style={{ overflowX: 'auto' }}>
+            <table className="t4-table">
+              <thead>
+                <tr>
+                  <th>PLATFORM</th>
+                  <th>HOW IT WAS USED</th>
+                  <th>REPORTED SPEND</th>
+                </tr>
+              </thead>
+              <tbody>
+                {metrics.platforms_used.map((p) => (
+                  <tr key={p.platform}>
+                    <td style={{ color: 'var(--sb-fg)', fontWeight: 600 }}>{p.platform}</td>
+                    <td style={{ color: 'var(--sb-fg-2)', whiteSpace: 'normal' }}>{p.role}</td>
+                    <td style={{ color: 'var(--sb-fg)' }}>{p.spend}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        {/* SECTION 6: INTERACTIVE 100-ROW SANITIZED TRAINING-DATA BROWSER */}
         <section className="t4-card">
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
             <div>

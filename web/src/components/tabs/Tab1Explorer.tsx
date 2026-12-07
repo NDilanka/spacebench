@@ -147,7 +147,7 @@ export const Tab1Explorer: React.FC<Tab1ExplorerProps> = ({ flights }) => {
         <aside className="t1-rail-left">
           <div className="panel-section">
             <div className="panel-title-row">
-              <span className="sb-label">TEST-180 FLIGHT MANIFEST</span>
+              <span className="sb-label">720 MODEL + 360 BASELINE</span>
               <span className="sb-micro" style={{ color: 'var(--sb-fg)' }}>
                 {filtered.length} FLIGHTS · {strictInFilter} DOCK
               </span>
@@ -228,10 +228,11 @@ export const Tab1Explorer: React.FC<Tab1ExplorerProps> = ({ flights }) => {
               />
             </div>
 
-            {/* Quick showcase jumps */}
+            {/* Quick showcase jumps: strict dock win + representative Tier 4 failure + Base */}
             <div style={{ display: 'flex', gap: 4, marginTop: 7, flexWrap: 'wrap' }}>
               {[
-                { id: 'd2_t6_s3016', model: 'dagger_r2_100' as const, label: 'T6·3016 HERO' },
+                { id: 'd2_t6_s3016', model: 'dagger_r2_100' as const, label: 'T6·3016 DOCK' },
+                { id: 'd2_t4_s3001', model: 'dagger_r2_100' as const, label: 'T4·3001 FAIL' },
                 { id: 'd3_t4_s3023', model: 'dagger_r2_100' as const, label: 'T4·3023 UNLOCK' },
                 { id: 'base_t6_s3016', model: 'base_qwen3_4b' as const, label: 'BASE T6·3016' },
               ].map((s) => (
@@ -352,8 +353,8 @@ export const Tab1Explorer: React.FC<Tab1ExplorerProps> = ({ flights }) => {
             <div className="panel-title-row">
               <span className="sb-label">FLIGHT VERIFICATION</span>
               {flight?.hashVerified === true ? (
-                <span className="hd-tag hd-tag--mint">
-                  <ShieldCheck size={11} /> 5/5 BIT-EXACT
+                <span className="hd-tag hd-tag--mint" title="5-stream non-cryptographic FNV-1a replay hashes matched">
+                  <ShieldCheck size={11} /> 5/5 FNV-1A EXACT
                 </span>
               ) : (
                 <span className="hd-tag">REPLAYING</span>
@@ -505,7 +506,7 @@ export const Tab1Explorer: React.FC<Tab1ExplorerProps> = ({ flights }) => {
               style={{ width: '100%' }}
               onClick={() => setShowHashes((v) => !v)}
             >
-              {showHashes ? 'HIDE 5-HASH RECEIPT' : 'INSPECT 5-HASH WASM RECEIPT'}
+              {showHashes ? 'HIDE FNV-1A RECEIPT' : 'INSPECT 5-STREAM FNV-1A RECEIPT'}
             </button>
             {showHashes && flight && (
               <div style={{ marginTop: 8, display: 'flex', flexDirection: 'column', gap: 3 }}>

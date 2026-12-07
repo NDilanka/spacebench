@@ -1,1 +1,270 @@
-{"schema":"spacebench.research_metrics.v1","headline":{"base_test180_strict":0,"base_test180_total":180,"base_test180_rate":0.0,"base_test180_ci95":[0.0,2.03],"base_valid_turns":89759,"base_total_turns":90228,"base_valid_rate":99.48,"r2_pooled_strict":246,"r2_pooled_total":540,"r2_pooled_rate":45.56,"r2_pooled_ci95":[39.86,51.25],"cochrans_q":0.975,"cochrans_p":0.6142,"r2_valid_turns":124889,"r2_total_turns":124891,"r2_valid_rate":99.9984,"parity_matches":720,"parity_total":720,"classical_strict":178,"classical_rate":98.89,"rule4_strict":179,"rule4_rate":99.44,"total_gpu_spend_usd":111.51,"adapter_rev":"e8f6826e","ffi_sha256":"5537cda507f5003ab6449654174c75d1056862bdb7974a4057f0c94c5f097acd"},"draws":[{"draw":1,"strict":78,"total":180,"rate":43.33,"valid_turns":41164,"total_turns":41165,"by_tier":{"1":{"strict":27,"total":30,"holds3":28},"2":{"strict":20,"total":30,"holds3":28},"3":{"strict":15,"total":30,"holds3":21},"4":{"strict":0,"total":30,"holds3":1},"5":{"strict":2,"total":30,"holds3":9},"6":{"strict":14,"total":30,"holds3":23}}},{"draw":2,"strict":85,"total":180,"rate":47.22,"valid_turns":41723,"total_turns":41724,"by_tier":{"1":{"strict":27,"total":30,"holds3":28},"2":{"strict":22,"total":30,"holds3":29},"3":{"strict":16,"total":30,"holds3":22},"4":{"strict":0,"total":30,"holds3":0},"5":{"strict":4,"total":30,"holds3":10},"6":{"strict":16,"total":30,"holds3":25}}},{"draw":3,"strict":83,"total":180,"rate":46.11,"valid_turns":42002,"total_turns":42002,"by_tier":{"1":{"strict":29,"total":30,"holds3":30},"2":{"strict":17,"total":30,"holds3":26},"3":{"strict":18,"total":30,"holds3":23},"4":{"strict":1,"total":30,"holds3":2},"5":{"strict":2,"total":30,"holds3":10},"6":{"strict":16,"total":30,"holds3":24}}}],"stages":[{"label":"Base\nQwen3-4B\n(dev-60)","k":0,"n":60,"rate":0.0,"ci_lo":0.0,"ci_hi":0.059629492286166916,"color":"#64748B","is_test":false},{"label":"SFT-v1\nckpt100\n(dev-60)","k":2,"n":60,"rate":0.03333333333333333,"ci_lo":0.00406262464209339,"ci_hi":0.11528104441925269,"color":"#94A3B8","is_test":false},{"label":"SFT-v2\nv2_100\n(dev-60)","k":7,"n":60,"rate":0.11666666666666667,"ci_lo":0.048214841871341535,"ci_hi":0.22571615314564958,"color":"#0072B2","is_test":false},{"label":"DAgger R1\nr1_100\n(dev-60)","k":20,"n":60,"rate":0.3333333333333333,"ci_lo":0.21686944543116937,"ci_hi":0.4668726747428318,"color":"#E69F00","is_test":false},{"label":"DAgger R2\nr2_100\n(dev-180)","k":74,"n":180,"rate":0.4111111111111111,"ci_lo":0.33845926309245733,"ci_hi":0.4867404885997454,"color":"#009E73","is_test":false},{"label":"Base\nQwen3-4B\n(test-180)","k":0,"n":180,"rate":0.0,"ci_lo":0.0,"ci_hi":0.020285204570112986,"color":"#64748B","is_test":true},{"label":"DAgger R2\nDraw 1\n(test-180)","k":78,"n":180,"rate":0.43333333333333335,"ci_lo":0.35980469017712036,"ci_hi":0.5090943956627336,"color":"#B85D90","is_test":true},{"label":"DAgger R2\nDraw 2\n(test-180)","k":85,"n":180,"rate":0.4722222222222222,"ci_lo":0.3975103897046436,"ci_hi":0.5478639139210921,"color":"#D17CAE","is_test":true},{"label":"DAgger R2\nDraw 3\n(test-180)","k":83,"n":180,"rate":0.46111111111111114,"ci_lo":0.3866922555440142,"ci_hi":0.5368318578356595,"color":"#E5A3C8","is_test":true},{"label":"DAgger R2\nPooled x3\n(test-540)","k":246,"n":540,"rate":0.45555555555555555,"ci_lo":0.3985734698222749,"ci_hi":0.5125376412888363,"color":"#CC79A7","is_test":true}],"per_tier_pooled":{"1":{"tier":1,"r2_strict":83,"r2_total":90,"r2_rate":92.22,"base_strict":0,"base_total":30,"rule4_strict":30,"classical_strict":30},"2":{"tier":2,"r2_strict":59,"r2_total":90,"r2_rate":65.56,"base_strict":0,"base_total":30,"rule4_strict":30,"classical_strict":30},"3":{"tier":3,"r2_strict":49,"r2_total":90,"r2_rate":54.44,"base_strict":0,"base_total":30,"rule4_strict":30,"classical_strict":30},"4":{"tier":4,"r2_strict":1,"r2_total":90,"r2_rate":1.11,"base_strict":0,"base_total":30,"rule4_strict":30,"classical_strict":30},"5":{"tier":5,"r2_strict":8,"r2_total":90,"r2_rate":8.89,"base_strict":0,"base_total":30,"rule4_strict":30,"classical_strict":29},"6":{"tier":6,"r2_strict":46,"r2_total":90,"r2_rate":51.11,"base_strict":0,"base_total":30,"rule4_strict":29,"classical_strict":29}},"antichatter_dev60":{"midband_large_burn_r1":63.76,"midband_large_burn_r2":23.18,"fuel_exhaustion_r1":56.67,"fuel_exhaustion_r2":18.33},"gencap":{"gsm8k_n":1319,"gsm8k_base":89.84,"gsm8k_r1":79.45,"gsm8k_r2":89.54,"gsm8k_p":0.741,"mmlu_n":500,"mmlu_base":61.2,"mmlu_r2":59.2,"plain_chat_leaks":0,"plain_chat_n":100},"t4_draw3_passes":["4:3023"]}
+{
+  "schema": "spacebench.research_metrics.v2",
+  "team_lead": "@NDilanka",
+  "headline": {
+    "base_test180_strict": 0,
+    "base_test180_total": 180,
+    "base_test180_rate": 0.0,
+    "base_test180_ci95": [0.0, 2.03],
+    "base_valid_turns": 89759,
+    "base_total_turns": 90228,
+    "base_valid_rate": 99.48,
+    "r2_pooled_strict": 246,
+    "r2_pooled_total": 540,
+    "r2_pooled_rate": 45.56,
+    "r2_pooled_ci95": [39.86, 51.25],
+    "cochrans_q": 0.975,
+    "cochrans_p": 0.6142,
+    "r2_valid_turns": 124889,
+    "r2_total_turns": 124891,
+    "r2_valid_rate": 99.9984,
+    "ffi_parity_test180": 720,
+    "ffi_parity_judge30": 60,
+    "wasm_sampled_verified": 36,
+    "classical_strict": 178,
+    "classical_rate": 98.89,
+    "rule4_strict": 179,
+    "rule4_rate": 99.44,
+    "hf_gpu_spend_usd": 115,
+    "adapter_rev": "e8f6826e",
+    "ffi_commit": "3a64b68e",
+    "ffi_sha256": "5537cda507f5003ab6449654174c75d1056862bdb7974a4057f0c94c5f097acd"
+  },
+  "judge30": {
+    "n": 30,
+    "seeds": "1_000_000..1_000_004 x T1..T6",
+    "base_strict": 0,
+    "base_rate": 0.0,
+    "r2_strict": 14,
+    "r2_rate": 46.67,
+    "r2_ci95": [28.34, 65.67],
+    "mcnemar_p": 0.000122,
+    "valid_turns": 6812,
+    "total_turns": 6812,
+    "ffi_verified": 60
+  },
+  "frontier_dec2026": {
+    "slice": "seeds 3000..3005 x T1..T6 (36 held-out scenarios)",
+    "ffi_commit": "3a64b68e",
+    "rows": [
+      {
+        "model": "dagger_r2_100 (4B LoRA, Draw 1)",
+        "provider": "HuggingFace (Local 4B)",
+        "scope": "Full 36 (ref)",
+        "completed": 36,
+        "strict": 16,
+        "rate": 44.4,
+        "t1_t2": "9/12",
+        "t3_t6": "7/24",
+        "cost": "Local 4B",
+        "is_ours": true,
+        "is_pilot": false
+      },
+      {
+        "model": "dagger_r2_100 (4B LoRA, Draw 2 / Draw 3)",
+        "provider": "HuggingFace (Local 4B)",
+        "scope": "Full 36 (ref)",
+        "completed": 36,
+        "strict": 13,
+        "rate": 36.1,
+        "t1_t2": "10/12 · 8/12",
+        "t3_t6": "3/24 · 5/24",
+        "cost": "Local 4B",
+        "is_ours": true,
+        "is_pilot": false
+      },
+      {
+        "model": "openai:gpt-6.2-sol (low, 1024)",
+        "provider": "OpenAI (Nov 2026)",
+        "scope": "Full 36",
+        "completed": 36,
+        "strict": 10,
+        "rate": 27.8,
+        "t1_t2": "10/12",
+        "t3_t6": "0/24",
+        "cost": "$11.68 / $12.77",
+        "is_ours": false,
+        "is_pilot": false
+      },
+      {
+        "model": "openrouter:qwen/qwen4-35b-a3b (9x MoE)",
+        "provider": "OpenRouter (Dec 4, 2026)",
+        "scope": "Full 36",
+        "completed": 36,
+        "strict": 0,
+        "rate": 0.0,
+        "t1_t2": "0/12",
+        "t3_t6": "0/24",
+        "cost": "$1.66 (99.61% valid)",
+        "is_ours": false,
+        "is_pilot": false
+      },
+      {
+        "model": "base Qwen3-4B-Instruct-2507",
+        "provider": "Base Model (Untuned)",
+        "scope": "Full 36 (ref)",
+        "completed": 36,
+        "strict": 0,
+        "rate": 0.0,
+        "t1_t2": "0/12",
+        "t3_t6": "0/24",
+        "cost": "Local 4B",
+        "is_ours": false,
+        "is_pilot": false
+      },
+      {
+        "model": "mistral:mistral-large-4 (low, 4096)",
+        "provider": "Mistral",
+        "scope": "Pilot (5/6 done*)",
+        "completed": 5,
+        "strict": 1,
+        "rate": 20.0,
+        "t1_t2": "1/1*",
+        "t3_t6": "0/4",
+        "cost": "$1.74 / ~$4.50",
+        "is_ours": false,
+        "is_pilot": true
+      },
+      {
+        "model": "anthropic/claude-haiku-5.5 (4096)",
+        "provider": "OpenRouter",
+        "scope": "Pilot (budget-gated)",
+        "completed": 3,
+        "strict": 0,
+        "rate": 0.0,
+        "t1_t2": "0/2",
+        "t3_t6": "0/1",
+        "cost": "$0.52 / $1.00",
+        "is_ours": false,
+        "is_pilot": true
+      },
+      {
+        "model": "anthropic/claude-opus-5.5 (4096)",
+        "provider": "OpenRouter",
+        "scope": "Pilot (budget-gated)",
+        "completed": 1,
+        "strict": 0,
+        "rate": 0.0,
+        "t1_t2": "0/1 (3 holds)",
+        "t3_t6": "—",
+        "cost": "$1.82 / $4.92",
+        "is_ours": false,
+        "is_pilot": true
+      },
+      {
+        "model": "openai:gpt-4.1",
+        "provider": "OpenAI",
+        "scope": "Pilot (budget-gated)",
+        "completed": 2,
+        "strict": 0,
+        "rate": 0.0,
+        "t1_t2": "0/1",
+        "t3_t6": "0/1",
+        "cost": "$1.12 / $5.01",
+        "is_ours": false,
+        "is_pilot": true
+      }
+    ]
+  },
+  "dev60_progression": [
+    { "stage": "Base Qwen3-4B", "strict": 0, "total": 60, "rate": 0.0 },
+    { "stage": "SFT-v1", "strict": 2, "total": 60, "rate": 3.33 },
+    { "stage": "SFT-v2", "strict": 7, "total": 60, "rate": 11.67 },
+    { "stage": "DAgger R1", "strict": 20, "total": 60, "rate": 33.33 },
+    { "stage": "DAgger R2", "strict": 20, "total": 60, "rate": 33.33 }
+  ],
+  "draws": [
+    { "draw": 1, "strict": 78, "total": 180, "rate": 43.33, "valid_turns": 41164, "total_turns": 41165 },
+    { "draw": 2, "strict": 85, "total": 180, "rate": 47.22, "valid_turns": 41723, "total_turns": 41724 },
+    { "draw": 3, "strict": 83, "total": 180, "rate": 46.11, "valid_turns": 42002, "total_turns": 42002 }
+  ],
+  "stages": [
+    { "label": "Base\nQwen3-4B\n(dev-60)", "k": 0, "n": 60, "rate": 0.0, "ci_lo": 0.0, "ci_hi": 0.0596, "is_test": false },
+    { "label": "SFT-v1\nckpt100\n(dev-60)", "k": 2, "n": 60, "rate": 0.0333, "ci_lo": 0.0041, "ci_hi": 0.1153, "is_test": false },
+    { "label": "SFT-v2\nv2_100\n(dev-60)", "k": 7, "n": 60, "rate": 0.1167, "ci_lo": 0.0482, "ci_hi": 0.2257, "is_test": false },
+    { "label": "DAgger R1\nr1_100\n(dev-60)", "k": 20, "n": 60, "rate": 0.3333, "ci_lo": 0.2169, "ci_hi": 0.4669, "is_test": false },
+    { "label": "DAgger R2\nr2_100\n(dev-60)", "k": 20, "n": 60, "rate": 0.3333, "ci_lo": 0.2169, "ci_hi": 0.4669, "is_test": false },
+    { "label": "Base\nQwen3-4B\n(test-180)", "k": 0, "n": 180, "rate": 0.0, "ci_lo": 0.0, "ci_hi": 0.0203, "is_test": true },
+    { "label": "DAgger R2\nDraw 1\n(test-180)", "k": 78, "n": 180, "rate": 0.4333, "ci_lo": 0.3598, "ci_hi": 0.5091, "is_test": true },
+    { "label": "DAgger R2\nDraw 2\n(test-180)", "k": 85, "n": 180, "rate": 0.4722, "ci_lo": 0.3975, "ci_hi": 0.5479, "is_test": true },
+    { "label": "DAgger R2\nDraw 3\n(test-180)", "k": 83, "n": 180, "rate": 0.4611, "ci_lo": 0.3867, "ci_hi": 0.5368, "is_test": true },
+    { "label": "DAgger R2\nPooled x3\n(180x3)", "k": 246, "n": 540, "rate": 0.4556, "ci_lo": 0.3986, "ci_hi": 0.5125, "is_test": true },
+    { "label": "DAgger R2\nJudge-30\n(unseen)", "k": 14, "n": 30, "rate": 0.4667, "ci_lo": 0.2834, "ci_hi": 0.6567, "is_test": true }
+  ],
+  "per_tier_pooled": {
+    "1": { "tier": 1, "r2_strict": 83, "r2_total": 90, "r2_rate": 92.22, "base_strict": 0, "base_total": 30, "rule4_strict": 30, "classical_strict": 30 },
+    "2": { "tier": 2, "r2_strict": 59, "r2_total": 90, "r2_rate": 65.56, "base_strict": 0, "base_total": 30, "rule4_strict": 30, "classical_strict": 30 },
+    "3": { "tier": 3, "r2_strict": 49, "r2_total": 90, "r2_rate": 54.44, "base_strict": 0, "base_total": 30, "rule4_strict": 30, "classical_strict": 30 },
+    "4": { "tier": 4, "r2_strict": 1, "r2_total": 90, "r2_rate": 1.11, "base_strict": 0, "base_total": 30, "rule4_strict": 30, "classical_strict": 30 },
+    "5": { "tier": 5, "r2_strict": 8, "r2_total": 90, "r2_rate": 8.89, "base_strict": 0, "base_total": 30, "rule4_strict": 30, "classical_strict": 29 },
+    "6": { "tier": 6, "r2_strict": 46, "r2_total": 90, "r2_rate": 51.11, "base_strict": 0, "base_total": 30, "rule4_strict": 29, "classical_strict": 29 }
+  },
+  "antichatter_dev60": {
+    "midband_large_burn_r1": 63.76,
+    "midband_large_burn_r2": 23.18,
+    "fuel_exhaustion_r1_count": 34,
+    "fuel_exhaustion_r2_count": 11,
+    "fuel_exhaustion_r1": 56.67,
+    "fuel_exhaustion_r2": 18.33
+  },
+  "gencap": {
+    "total_dock_leaks": 0,
+    "total_dock_leak_prompts": 1541,
+    "gsm8k_n": 1319,
+    "gsm8k_base": 89.84,
+    "gsm8k_r1": 79.45,
+    "gsm8k_r2": 89.54,
+    "gsm8k_delta": -0.30,
+    "gsm8k_p": 0.741,
+    "bfcl_n": 400,
+    "bfcl_base": 93.00,
+    "bfcl_r2": 93.75,
+    "bfcl_delta": 0.75,
+    "bfcl_p": 0.5488,
+    "mmlu_n": 500,
+    "mmlu_base_256": 65.40,
+    "mmlu_r2_256": 63.40,
+    "mmlu_delta_256": -2.00,
+    "mmlu_p": 0.1641,
+    "ifeval_n": 541,
+    "ifeval_strict_base": 82.62,
+    "ifeval_strict_r2": 79.67,
+    "ifeval_strict_delta": -2.96,
+    "ifeval_strict_p": 0.0640,
+    "ifeval_loose_base": 86.14,
+    "ifeval_loose_r2": 82.07,
+    "ifeval_loose_delta": -4.07,
+    "ifeval_loose_p": 0.0092,
+    "plain_chat_leaks": 0,
+    "plain_chat_n": 100
+  },
+  "platforms_used": [
+    {
+      "platform": "HuggingFace Jobs & Hub",
+      "role": "1x H200 SFT & DAgger R1/R2 training, vLLM evals, dataset & model hosting",
+      "spend": "~$115 billed through locked R2 (clean-room certification in progress)"
+    },
+    {
+      "platform": "Lovable",
+      "role": "Interactive 3D Wasm 6-DOF flight-replay showcase & technical writeup frontend",
+      "spend": "$0 runtime (100% client-side Rust Wasm static bundle)"
+    },
+    {
+      "platform": "OpenRouter",
+      "role": "Zero-shot Dec 2026 frontier baselines (qwen/qwen4-35b-a3b, claude-haiku-5.5, claude-opus-5.5) + blind A/B chat judging",
+      "spend": "$7.74 spent + ~$7.25 reserved for prompt-matched blind A/B chat judging"
+    },
+    {
+      "platform": "OpenAI",
+      "role": "Zero-shot gpt-6.2-sol 36-flight flagship baseline & gpt-4.1 pilot",
+      "spend": "$17.77"
+    },
+    {
+      "platform": "Mistral",
+      "role": "Zero-shot mistral-large-4 6-tier pilot (5/6 completed; T2 cut after 84 min)",
+      "spend": "~$4.50"
+    }
+  ],
+  "t4_draw3_passes": ["4:3023"],
+  "t4_representative_failure": "d2_t4_s3001"
+}

@@ -83,12 +83,32 @@ export interface ResearchStage {
   rate: number;
   ci_lo: number;
   ci_hi: number;
-  color: string;
   is_test: boolean;
+}
+
+export interface FrontierBaselineRow {
+  model: string;
+  provider: string;
+  scope: string;
+  completed: number;
+  strict: number;
+  rate: number;
+  t1_t2: string;
+  t3_t6: string;
+  cost: string;
+  is_ours: boolean;
+  is_pilot: boolean;
+}
+
+export interface PlatformUsageRow {
+  platform: string;
+  role: string;
+  spend: string;
 }
 
 export interface ResearchMetricsData {
   schema: string;
+  team_lead: string;
   headline: {
     base_test180_strict: number;
     base_test180_total: number;
@@ -106,16 +126,42 @@ export interface ResearchMetricsData {
     r2_valid_turns: number;
     r2_total_turns: number;
     r2_valid_rate: number;
-    parity_matches: number;
-    parity_total: number;
+    ffi_parity_test180: number;
+    ffi_parity_judge30: number;
+    wasm_sampled_verified: number;
     classical_strict: number;
     classical_rate: number;
     rule4_strict: number;
     rule4_rate: number;
-    total_gpu_spend_usd: number;
+    hf_gpu_spend_usd: number;
     adapter_rev: string;
+    ffi_commit: string;
     ffi_sha256: string;
   };
+  judge30: {
+    n: number;
+    seeds: string;
+    base_strict: number;
+    base_rate: number;
+    r2_strict: number;
+    r2_rate: number;
+    r2_ci95: [number, number];
+    mcnemar_p: number;
+    valid_turns: number;
+    total_turns: number;
+    ffi_verified: number;
+  };
+  frontier_dec2026: {
+    slice: string;
+    ffi_commit: string;
+    rows: FrontierBaselineRow[];
+  };
+  dev60_progression: Array<{
+    stage: string;
+    strict: number;
+    total: number;
+    rate: number;
+  }>;
   draws: Array<{
     draw: number;
     strict: number;
@@ -123,7 +169,6 @@ export interface ResearchMetricsData {
     rate: number;
     valid_turns: number;
     total_turns: number;
-    by_tier: Record<string, { strict: number; total: number; holds3: number }>;
   }>;
   stages: ResearchStage[];
   per_tier_pooled: Record<
@@ -142,31 +187,54 @@ export interface ResearchMetricsData {
   antichatter_dev60: {
     midband_large_burn_r1: number;
     midband_large_burn_r2: number;
+    fuel_exhaustion_r1_count: number;
+    fuel_exhaustion_r2_count: number;
     fuel_exhaustion_r1: number;
     fuel_exhaustion_r2: number;
   };
   gencap: {
+    total_dock_leaks: number;
+    total_dock_leak_prompts: number;
     gsm8k_n: number;
     gsm8k_base: number;
     gsm8k_r1: number;
     gsm8k_r2: number;
+    gsm8k_delta: number;
     gsm8k_p: number;
+    bfcl_n: number;
+    bfcl_base: number;
+    bfcl_r2: number;
+    bfcl_delta: number;
+    bfcl_p: number;
     mmlu_n: number;
-    mmlu_base: number;
-    mmlu_r2: number;
+    mmlu_base_256: number;
+    mmlu_r2_256: number;
+    mmlu_delta_256: number;
+    mmlu_p: number;
+    ifeval_n: number;
+    ifeval_strict_base: number;
+    ifeval_strict_r2: number;
+    ifeval_strict_delta: number;
+    ifeval_strict_p: number;
+    ifeval_loose_base: number;
+    ifeval_loose_r2: number;
+    ifeval_loose_delta: number;
+    ifeval_loose_p: number;
     plain_chat_leaks: number;
     plain_chat_n: number;
   };
+  platforms_used: PlatformUsageRow[];
   t4_draw3_passes: string[];
+  t4_representative_failure: string;
 }
 
 export const TIER_META: Record<number, { name: string; short: string; desc: string }> = {
-  1: { name: 'Tier 1 · Idealised Nominal', short: 'T1 NOMINAL', desc: 'Clean state, nominal initial corridor offset' },
-  2: { name: 'Tier 2 · Idealised Offset', short: 'T2 OFFSET', desc: 'Larger cross-track & attitude offsets' },
-  3: { name: 'Tier 3 · Sensor Noise + Bias', short: 'T3 NOISY', desc: 'Realistic navigation noise & attitude bias' },
-  4: { name: 'Tier 4 · Thruster Degradation', short: 'T4 DEGRADED', desc: 'Hardest tier: actuator mismatch & perturbations' },
-  5: { name: 'Tier 5 · Nav Blackout', short: 'T5 BLACKOUT', desc: 'Intermittent navigation dropouts & sensor lag' },
-  6: { name: 'Tier 6 · Full Orbital Stress', short: 'T6 FULL', desc: 'Full 6-DOF LEO disturbances & orbital dynamics' },
+  1: { name: 'Tier 1 · Idealised Nominal', short: 'T1 NOMINAL', desc: 'Clean state, nominal corridor offset' },
+  2: { name: 'Tier 2 · Idealised Large Offset', short: 'T2 OFFSET', desc: 'Idealised physics with larger lateral & attitude offsets' },
+  3: { name: 'Tier 3 · Sensor Noise & Bias', short: 'T3 NOISY', desc: 'Realistic navigation noise & attitude measurement bias' },
+  4: { name: 'Tier 4 · Stuck-On Thruster Fault', short: 'T4 STUCK-ON', desc: 'Persistent stuck-on jet from reset; hard partial observability' },
+  5: { name: 'Tier 5 · Failed-Off Thrusters + Noise', short: 'T5 FAILED-OFF', desc: '2–3 failed-off thrusters introduced over time with sensor noise' },
+  6: { name: 'Tier 6 · Orbital CW Dynamics + Disturbances', short: 'T6 ORBITAL CW', desc: 'Full 6-DOF Clohessy–Wiltshire LEO orbital dynamics & disturbances' },
 };
 
 export function modelDisplayName(model: HaloModelId, draw?: number): string {

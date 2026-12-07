@@ -18,9 +18,9 @@ interface Tab2CompareProps {
 type PairMode = 'base_vs_tuned' | 'tuned_vs_rule4' | 'base_vs_rule4';
 
 const SHOWCASE_SEEDS = [
-  { tier: 6, seed: 3016, draw: 2, label: 'T6 · 3016 (X HERO)' },
+  { tier: 6, seed: 3016, draw: 2, label: 'T6 · 3016 (STRICT DOCK)' },
+  { tier: 4, seed: 3001, draw: 2, label: 'T4 · 3001 (T4 FAIL)' },
   { tier: 4, seed: 3023, draw: 3, label: 'T4 · 3023 (T4 UNLOCK)' },
-  { tier: 3, seed: 3005, draw: 2, label: 'T3 · 3005 (NOISY)' },
   { tier: 1, seed: 3001, draw: 2, label: 'T1 · 3001 (NOMINAL)' },
 ];
 
@@ -207,7 +207,7 @@ export const Tab2Compare: React.FC<Tab2CompareProps> = ({ flights }) => {
       <div className="t2-scoreboard">
         {[
           { title: 'BASE QWEN3-4B (0.0% TEST-180)', meta: baseMeta, active: pairMode !== 'tuned_vs_rule4' },
-          { title: `TUNED DAGGER R2 · D${tunedDraw} (45.6% POOLED)`, meta: tunedMeta, active: pairMode !== 'base_vs_rule4' },
+          { title: `TUNED DAGGER R2 · D${tunedDraw} (180×3 · 45.6%)`, meta: tunedMeta, active: pairMode !== 'base_vs_rule4' },
           { title: 'RULE:4 TEACHER (99.4% TEST-180)', meta: rule4Meta, active: pairMode !== 'base_vs_tuned' },
         ].map((col) => (
           <div key={col.title} className="t2-score-card">
