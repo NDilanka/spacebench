@@ -1,5 +1,5 @@
 {
-  "schema": "spacebench.research_metrics.v2",
+  "schema": "spacebench.research_metrics.v3",
   "team_lead": "@NDilanka",
   "headline": {
     "base_test180_strict": 0,
@@ -25,10 +25,116 @@
     "classical_rate": 98.89,
     "rule4_strict": 179,
     "rule4_rate": 99.44,
-    "hf_gpu_spend_usd": 115,
+    "hf_gpu_spend_usd": 139.40,
+    "hf_budget_usd": 150,
+    "hf_dev_spend_usd": 115,
+    "hf_cert_spend_usd": 24.42,
     "adapter_rev": "e8f6826e",
     "ffi_commit": "3a64b68e",
     "ffi_sha256": "5537cda507f5003ab6449654174c75d1056862bdb7974a4057f0c94c5f097acd"
+  },
+  "branch_b_cert": {
+    "r2_strict": 249,
+    "r2_total": 540,
+    "r2_rate": 46.11,
+    "r2_ci95_scenario": [40.38, 51.84],
+    "r2_ci95_seed": [42.79, 49.43],
+    "r2_holds_ge1": 494,
+    "r2_holds_ge1_rate": 91.48,
+    "r2_valid_turns": 125764,
+    "r2_total_turns": 125769,
+    "r2_valid_rate": 99.996,
+    "base_strict": 0,
+    "base_total": 540,
+    "base_rate": 0.0,
+    "mcnemar_p": "2.21e-75",
+    "ffi_episodes_exact": 1080,
+    "ffi_hashes_exact": 5400,
+    "ffi_max_impulse_err_ns": 0.0,
+    "combined_6draw_strict": 495,
+    "combined_6draw_total": 1080,
+    "combined_6draw_rate": 45.83,
+    "series_delta_pp": 0.55,
+    "cost_usd": 24.42,
+    "check_orphans": 0,
+    "seeds": [
+      { "seed": 101, "r2_strict": 78, "base_strict": 0, "total": 180, "r2_rate": 43.33, "valid_rate": 99.9905, "mcnemar_p": "6.62e-24" },
+      { "seed": 102, "r2_strict": 88, "base_strict": 0, "total": 180, "r2_rate": 48.89, "valid_rate": 99.9976, "mcnemar_p": "6.46e-27" },
+      { "seed": 103, "r2_strict": 83, "base_strict": 0, "total": 180, "r2_rate": 46.11, "valid_rate": 100.0, "mcnemar_p": "2.07e-25" }
+    ],
+    "per_tier": [
+      { "tier": 1, "r2_strict": 76, "r2_total": 90, "r2_rate": 84.44, "base_strict": 0 },
+      { "tier": 2, "r2_strict": 67, "r2_total": 90, "r2_rate": 74.44, "base_strict": 0 },
+      { "tier": 3, "r2_strict": 41, "r2_total": 90, "r2_rate": 45.56, "base_strict": 0 },
+      { "tier": 4, "r2_strict": 4, "r2_total": 90, "r2_rate": 4.44, "base_strict": 0 },
+      { "tier": 5, "r2_strict": 5, "r2_total": 90, "r2_rate": 5.56, "base_strict": 0 },
+      { "tier": 6, "r2_strict": 56, "r2_total": 90, "r2_rate": 62.22, "base_strict": 0 }
+    ],
+    "cold_stage4_sft": {
+      "job_id": "6b16dd15d4e4160c761b0301",
+      "global_step": 1462,
+      "attended_tokens": 76784336,
+      "output_tokens": 1094403,
+      "train_loss": 0.1301,
+      "eval_loss_cert": 0.082473,
+      "eval_loss_orig": 0.082751,
+      "adapter_bytes": 264309400,
+      "duration_min": 105.33,
+      "cost_usd": 8.78
+    }
+  },
+  "blind_chat_judge": {
+    "dataset": "UltraChat-100 prompt-matched (100/100 exact prompt_id & prompt_sha256)",
+    "protocol": "Full dual-order A/B + B/A (--both_orders)",
+    "total_verdicts": 400,
+    "total_leaks": 0,
+    "cost_usd": 1.79,
+    "base_mean_chars": 1079.1,
+    "r2_mean_chars": 1066.2,
+    "judges": [
+      {
+        "judge": "anthropic/claude-sonnet-5.5",
+        "verdicts": 200,
+        "raw_r2": 65,
+        "raw_base": 77,
+        "raw_ties": 58,
+        "raw_p": 0.356,
+        "strict_r2": 22,
+        "strict_base": 22,
+        "strict_p": 1.000,
+        "debiased_r2": 34,
+        "debiased_base": 46,
+        "debiased_ties_flips": 20,
+        "debiased_p": 0.219,
+        "helpfulness_delta": -0.050,
+        "coherence_delta": -0.045,
+        "slot_a_picks": 48,
+        "slot_b_picks": 94,
+        "pos_flips": 9,
+        "leaks": 0
+      },
+      {
+        "judge": "openai/gpt-4.1",
+        "verdicts": 200,
+        "raw_r2": 83,
+        "raw_base": 93,
+        "raw_ties": 24,
+        "raw_p": 0.498,
+        "strict_r2": 11,
+        "strict_base": 16,
+        "strict_p": 0.442,
+        "debiased_r2": 19,
+        "debiased_base": 24,
+        "debiased_ties_flips": 57,
+        "debiased_p": 0.542,
+        "helpfulness_delta": -0.050,
+        "coherence_delta": -0.045,
+        "slot_a_picks": 31,
+        "slot_b_picks": 145,
+        "pos_flips": 53,
+        "leaks": 0
+      }
+    ]
   },
   "judge30": {
     "n": 30,
@@ -184,12 +290,13 @@
     { "label": "SFT-v2\nv2_100\n(dev-60)", "k": 7, "n": 60, "rate": 0.1167, "ci_lo": 0.0482, "ci_hi": 0.2257, "is_test": false },
     { "label": "DAgger R1\nr1_100\n(dev-60)", "k": 20, "n": 60, "rate": 0.3333, "ci_lo": 0.2169, "ci_hi": 0.4669, "is_test": false },
     { "label": "DAgger R2\nr2_100\n(dev-60)", "k": 20, "n": 60, "rate": 0.3333, "ci_lo": 0.2169, "ci_hi": 0.4669, "is_test": false },
-    { "label": "Base\nQwen3-4B\n(test-180)", "k": 0, "n": 180, "rate": 0.0, "ci_lo": 0.0, "ci_hi": 0.0203, "is_test": true },
-    { "label": "DAgger R2\nDraw 1\n(test-180)", "k": 78, "n": 180, "rate": 0.4333, "ci_lo": 0.3598, "ci_hi": 0.5091, "is_test": true },
-    { "label": "DAgger R2\nDraw 2\n(test-180)", "k": 85, "n": 180, "rate": 0.4722, "ci_lo": 0.3975, "ci_hi": 0.5479, "is_test": true },
-    { "label": "DAgger R2\nDraw 3\n(test-180)", "k": 83, "n": 180, "rate": 0.4611, "ci_lo": 0.3867, "ci_hi": 0.5368, "is_test": true },
-    { "label": "DAgger R2\nPooled x3\n(180x3)", "k": 246, "n": 540, "rate": 0.4556, "ci_lo": 0.3986, "ci_hi": 0.5125, "is_test": true },
-    { "label": "DAgger R2\nJudge-30\n(unseen)", "k": 14, "n": 30, "rate": 0.4667, "ci_lo": 0.2834, "ci_hi": 0.6567, "is_test": true }
+    { "label": "Base\nCert x3\n(0/540)", "k": 0, "n": 540, "rate": 0.0, "ci_lo": 0.0, "ci_hi": 0.0068, "is_test": true },
+    { "label": "DAgger R2\nDraw 1\n(78/180)", "k": 78, "n": 180, "rate": 0.4333, "ci_lo": 0.3598, "ci_hi": 0.5091, "is_test": true },
+    { "label": "DAgger R2\nDraw 2\n(85/180)", "k": 85, "n": 180, "rate": 0.4722, "ci_lo": 0.3975, "ci_hi": 0.5479, "is_test": true },
+    { "label": "DAgger R2\nDraw 3\n(83/180)", "k": 83, "n": 180, "rate": 0.4611, "ci_lo": 0.3867, "ci_hi": 0.5368, "is_test": true },
+    { "label": "Explorer\nPooled x3\n(246/540)", "k": 246, "n": 540, "rate": 0.4556, "ci_lo": 0.3986, "ci_hi": 0.5125, "is_test": true },
+    { "label": "Branch B\nCert x3\n(249/540)", "k": 249, "n": 540, "rate": 0.4611, "ci_lo": 0.4038, "ci_hi": 0.5184, "is_test": true },
+    { "label": "Judge-30\nUnseen\n(14/30)", "k": 14, "n": 30, "rate": 0.4667, "ci_lo": 0.2834, "ci_hi": 0.6567, "is_test": true }
   ],
   "per_tier_pooled": {
     "1": { "tier": 1, "r2_strict": 83, "r2_total": 90, "r2_rate": 92.22, "base_strict": 0, "base_total": 30, "rule4_strict": 30, "classical_strict": 30 },
@@ -241,8 +348,8 @@
   "platforms_used": [
     {
       "platform": "HuggingFace Jobs & Hub",
-      "role": "1x H200 SFT & DAgger R1/R2 training, vLLM evals, dataset & model hosting",
-      "spend": "~$115 billed through locked R2 (clean-room certification in progress)"
+      "role": "1x H200 SFT & DAgger R1/R2 training, vLLM evals, clean-room Branch B certification (cold Stage 4 + 1,080 paired test-180 flights), dataset & model hosting",
+      "spend": "$139.40 / $150 (~$115 development + $24.42 clean-room certification)"
     },
     {
       "platform": "Lovable",
@@ -251,8 +358,8 @@
     },
     {
       "platform": "OpenRouter",
-      "role": "Zero-shot Dec 2026 frontier baselines (qwen/qwen4-35b-a3b, claude-haiku-5.5, claude-opus-5.5) + blind A/B chat judging",
-      "spend": "$7.74 spent + ~$7.25 reserved for prompt-matched blind A/B chat judging"
+      "role": "Zero-shot Dec 2026 frontier baselines (qwen/qwen4-35b-a3b, claude-haiku-5.5, claude-opus-5.5) + dual-order blind A/B chat judge (400/400 verdicts: claude-sonnet-5.5, gpt-4.1)",
+      "spend": "$9.53 total ($7.74 Dec 2026 frontier baselines + $1.79 dual-order blind chat judge)"
     },
     {
       "platform": "OpenAI",
