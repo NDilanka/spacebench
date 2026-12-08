@@ -100,6 +100,20 @@ export interface FrontierBaselineRow {
   is_pilot: boolean;
 }
 
+export interface Leaderboard12Row {
+  model: string;
+  short_label: string;
+  harness: string;
+  context_badge: string;
+  category: 'ours_4turn' | 'api_4turn' | 'droid_full' | 'base_4turn';
+  strict_label: string;
+  rate: number;
+  easy: string;
+  hard: string;
+  valid_rate: number;
+  notes: string;
+}
+
 export interface PlatformUsageRow {
   platform: string;
   role: string;
@@ -193,6 +207,12 @@ export interface ResearchMetricsData {
       duration_min: number;
       cost_usd: number;
     };
+  };
+  leaderboard_12flight: {
+    slice: string;
+    ffi_commit: string;
+    replay_verified: string;
+    rows: Leaderboard12Row[];
   };
   blind_chat_judge: {
     dataset: string;

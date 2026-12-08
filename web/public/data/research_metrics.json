@@ -1,5 +1,5 @@
 {
-  "schema": "spacebench.research_metrics.v3",
+  "schema": "spacebench.research_metrics.v4",
   "team_lead": "@NDilanka",
   "headline": {
     "base_test180_strict": 0,
@@ -82,6 +82,117 @@
       "duration_min": 105.33,
       "cost_usd": 8.78
     }
+  },
+  "leaderboard_12flight": {
+    "slice": "seeds 3000..3001 x T1..T6 (12 matched held-out flights)",
+    "ffi_commit": "3a64b68e",
+    "replay_verified": "100% bit-exact 5-hash FNV-1a replay on frozen FFI",
+    "rows": [
+      {
+        "model": "claude-fable-5.2",
+        "short_label": "Claude Fable 5.2",
+        "harness": "Droid CLI (-r low, full-episode memory ≤340t)",
+        "context_badge": "FULL MEM",
+        "category": "droid_full",
+        "strict_label": "8/12",
+        "rate": 66.7,
+        "easy": "4/4",
+        "hard": "4/8",
+        "valid_rate": 97.70,
+        "notes": "Swept 6/6 s3000 (T1–T6) + T1–T2 s3001; 0 tool calls"
+      },
+      {
+        "model": "dagger_r2_100 (Qwen3-4B LoRA, Ours)",
+        "short_label": "DAgger R2 (4B)",
+        "harness": "Local vLLM (history_turns=4)",
+        "context_badge": "4-TURN · OURS",
+        "category": "ours_4turn",
+        "strict_label": "15/36 (6,5,4/12)",
+        "rate": 41.7,
+        "easy": "9/12 (75.0%)",
+        "hard": "6/24 (25.0%)",
+        "valid_rate": 100.0,
+        "notes": "Full test-180 ×3 cert: 249/540 (46.11%), 99.996% valid"
+      },
+      {
+        "model": "gemini-4-neon",
+        "short_label": "Gemini 4 Neon",
+        "harness": "Droid CLI (-r low, full-episode memory)",
+        "context_badge": "FULL MEM",
+        "category": "droid_full",
+        "strict_label": "4/12",
+        "rate": 33.3,
+        "easy": "3/4",
+        "hard": "1/8",
+        "valid_rate": 92.71,
+        "notes": "Docked T1 s3000/3001, T2 s3000, T3 s3001; 0 tool calls"
+      },
+      {
+        "model": "openai:gpt-6.2-astra",
+        "short_label": "GPT-6.2 Astra",
+        "harness": "Direct OpenAI API (low, history_turns=4)",
+        "context_badge": "4-TURN API",
+        "category": "api_4turn",
+        "strict_label": "3/12",
+        "rate": 25.0,
+        "easy": "2/4",
+        "hard": "1/8",
+        "valid_rate": 97.78,
+        "notes": "$9.72; first zero-shot 4-turn API T3 dock (T3 s3000)"
+      },
+      {
+        "model": "openai:gpt-6.2-sol",
+        "short_label": "GPT-6.2 Sol",
+        "harness": "Direct OpenAI API (low, history_turns=4)",
+        "context_badge": "4-TURN API",
+        "category": "api_4turn",
+        "strict_label": "3/12",
+        "rate": 25.0,
+        "easy": "3/4",
+        "hard": "0/8",
+        "valid_rate": 99.11,
+        "notes": "10/36 (27.8%) on full 36-flight slice (0/24 T3–T6)"
+      },
+      {
+        "model": "claude-opus-5-5",
+        "short_label": "Claude Opus 5.5",
+        "harness": "Droid CLI (-r low, full-episode memory)",
+        "context_badge": "FULL MEM",
+        "category": "droid_full",
+        "strict_label": "2/12",
+        "rate": 16.7,
+        "easy": "0/4",
+        "hard": "2/8",
+        "valid_rate": 98.09,
+        "notes": "Docked T3 s3000 & T4 s3000 (340t); 7/12 contact_fail"
+      },
+      {
+        "model": "openrouter:qwen/qwen4-35b-a3b",
+        "short_label": "Qwen4 35B-A3B",
+        "harness": "OpenRouter API (history_turns=4)",
+        "context_badge": "4-TURN API",
+        "category": "api_4turn",
+        "strict_label": "0/12",
+        "rate": 0.0,
+        "easy": "0/4",
+        "hard": "0/8",
+        "valid_rate": 98.82,
+        "notes": "0/36 (0.0%) on full 36-flight slice (9x MoE)"
+      },
+      {
+        "model": "Qwen3-4B Base",
+        "short_label": "Qwen3-4B Base",
+        "harness": "Local vLLM (history_turns=4)",
+        "context_badge": "4-TURN BASE",
+        "category": "base_4turn",
+        "strict_label": "0/12",
+        "rate": 0.0,
+        "easy": "0/4",
+        "hard": "0/8",
+        "valid_rate": 99.60,
+        "notes": "Full Branch B test-180 ×3 cert: 0/540 (0.00%)"
+      }
+    ]
   },
   "blind_chat_judge": {
     "dataset": "UltraChat-100 prompt-matched (100/100 exact prompt_id & prompt_sha256)",
@@ -363,8 +474,8 @@
     },
     {
       "platform": "OpenAI",
-      "role": "Zero-shot gpt-6.2-sol 36-flight flagship baseline & gpt-4.1 pilot",
-      "spend": "$17.77"
+      "role": "Direct API zero-shot baselines: gpt-6.2-sol (36-flight, $12.77), gpt-6.2-astra (12-flight, $9.72), and gpt-4.1 pilot ($5.01)",
+      "spend": "$27.49 total ($17.77 sol + gpt-4.1 + $9.72 astra)"
     },
     {
       "platform": "Mistral",

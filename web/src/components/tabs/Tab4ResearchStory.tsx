@@ -84,6 +84,7 @@ export const Tab4ResearchStory: React.FC = () => {
   const h = metrics.headline;
   const cert = metrics.branch_b_cert;
   const s4 = cert.cold_stage4_sft;
+  const lb12 = metrics.leaderboard_12flight;
   const chat = metrics.blind_chat_judge;
   const j = metrics.judge30;
   const g = metrics.gencap;
@@ -145,10 +146,10 @@ export const Tab4ResearchStory: React.FC = () => {
               </span>
             </div>
             <div className="t4-kpi-cell">
-              <span className="sb-micro">PAIRED 36-FLIGHT FRONTIER</span>
-              <span className="t4-kpi-num">16/13/13 vs 10</span>
+              <span className="sb-micro">8-MODEL 12-FLIGHT LEADERBOARD</span>
+              <span className="t4-kpi-num">#2 OF 8 · 41.7%</span>
               <span className="sb-micro" style={{ color: 'var(--sb-fg-3)' }}>
-                GPT-6.2 0/24 T3–6 · QWEN4 0/36
+                #1 OF 4-TURN MODELS · 46.1% CERT
               </span>
             </div>
             <div className="t4-kpi-cell">
@@ -281,11 +282,226 @@ export const Tab4ResearchStory: React.FC = () => {
           </div>
         </section>
 
-        {/* SECTION 3: DEC 2026 ZERO-SHOT FRONTIER BASELINES (PUBLIC-SAFE) */}
+        {/* SECTION 3: MATCHED 12-FLIGHT 8-MODEL FRONTIER LEADERBOARD & ARTIFICIAL ANALYSIS-STYLE CHART */}
+        <section className="t4-card">
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 10 }}>
+            <div>
+              <span className="sb-label">MATCHED 12-FLIGHT 8-MODEL FRONTIER LEADERBOARD</span>
+              <div className="sb-micro" style={{ color: 'var(--sb-fg-3)', marginTop: 2 }}>
+                {lb12.slice.toUpperCase()} · FROZEN FFI {lb12.ffi_commit} · {lb12.replay_verified.toUpperCase()}
+              </div>
+            </div>
+            <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap', alignItems: 'center' }} className="sb-micro">
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, color: 'var(--sb-mint)' }}>
+                <span style={{ width: 9, height: 9, background: '#2ce59b', display: 'inline-block' }} />
+                OUR 4B LORA (HISTORY=4)
+              </span>
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, color: 'var(--sb-fg)' }}>
+                <span style={{ width: 9, height: 9, background: 'rgba(244,246,249,0.78)', display: 'inline-block' }} />
+                DIRECT 4-TURN API
+              </span>
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, color: 'var(--sb-amber)' }}>
+                <span style={{ width: 9, height: 9, background: '#f5a623', display: 'inline-block' }} />
+                DROID CLI (FULL-EPISODE MEMORY)
+              </span>
+            </div>
+          </div>
+
+          {/* Artificial Analysis-style clean vertical bar chart */}
+          <svg
+            viewBox="0 0 920 296"
+            role="img"
+            aria-label="8-Model Matched 12-Flight Strict Docking Leaderboard Chart"
+            style={{ width: '100%', height: 'auto', display: 'block', marginTop: 4 }}
+          >
+            {[0, 20, 40, 60, 80].map((pct) => {
+              const y = 224 - (pct / 80) * 184;
+              return (
+                <g key={pct}>
+                  <line x1={46} y1={y} x2={902} y2={y} stroke="rgba(255,255,255,0.08)" strokeWidth={1} />
+                  <text x={38} y={y + 3.5} textAnchor="end" fill="#636b78" fontSize={10} fontFamily="Geist Mono, monospace">
+                    {pct}%
+                  </text>
+                </g>
+              );
+            })}
+
+            {/* Reference line for full Branch B test-180 x3 certification (46.11%) */}
+            {(() => {
+              const yCert = 224 - (cert.r2_rate / 80) * 184;
+              return (
+                <g>
+                  <line
+                    x1={46}
+                    y1={yCert}
+                    x2={902}
+                    y2={yCert}
+                    stroke="rgba(44,229,155,0.45)"
+                    strokeWidth={1.1}
+                    strokeDasharray="4 4"
+                  />
+                  <text
+                    x={898}
+                    y={yCert - 5}
+                    textAnchor="end"
+                    fill="#2ce59b"
+                    fontSize={9}
+                    fontFamily="Geist Mono, monospace"
+                  >
+                    FULL TEST-180 ×3 CERT: {cert.r2_rate.toFixed(1)}% ({cert.r2_strict}/{cert.r2_total})
+                  </text>
+                </g>
+              );
+            })()}
+
+            {lb12.rows.map((row, idx) => {
+              const slotW = 106;
+              const barW = 54;
+              const x = 58 + idx * slotW;
+              const hBar = row.rate > 0 ? Math.max(4, (row.rate / 80) * 184) : 2;
+              const y = 224 - hBar;
+              const fill =
+                row.category === 'ours_4turn'
+                  ? '#2ce59b'
+                  : row.category === 'droid_full'
+                    ? '#f5a623'
+                    : row.category === 'api_4turn'
+                      ? 'rgba(244,246,249,0.78)'
+                      : '#454d5a';
+              const valueColor =
+                row.category === 'ours_4turn'
+                  ? '#2ce59b'
+                  : row.category === 'droid_full'
+                    ? '#f5a623'
+                    : row.rate > 0
+                      ? '#f4f6f9'
+                      : '#636b78';
+              const fracText = row.category === 'ours_4turn' ? '15/36*' : row.strict_label;
+              return (
+                <g key={row.model}>
+                  <rect x={x} y={y} width={barW} height={hBar} fill={fill} rx={1} />
+                  <text
+                    x={x + barW / 2}
+                    y={y - 16}
+                    textAnchor="middle"
+                    fill={valueColor}
+                    fontSize={12}
+                    fontWeight={700}
+                    fontFamily="Geist Mono, monospace"
+                  >
+                    {row.rate.toFixed(1)}%
+                  </text>
+                  <text
+                    x={x + barW / 2}
+                    y={y - 4}
+                    textAnchor="middle"
+                    fill="#9ba3b0"
+                    fontSize={9.2}
+                    fontFamily="Geist Mono, monospace"
+                  >
+                    {fracText}
+                  </text>
+                  <text
+                    x={x + barW / 2}
+                    y={244}
+                    textAnchor="middle"
+                    fill={row.category === 'ours_4turn' ? '#2ce59b' : '#f4f6f9'}
+                    fontSize={10}
+                    fontWeight={row.category === 'ours_4turn' ? 700 : 500}
+                    fontFamily="Geist Mono, monospace"
+                  >
+                    {row.short_label}
+                  </text>
+                  <text
+                    x={x + barW / 2}
+                    y={258}
+                    textAnchor="middle"
+                    fill={row.category === 'droid_full' ? '#f5a623' : row.category === 'ours_4turn' ? '#2ce59b' : '#636b78'}
+                    fontSize={8.5}
+                    fontFamily="Geist Mono, monospace"
+                  >
+                    {row.context_badge}
+                  </text>
+                  <text
+                    x={x + barW / 2}
+                    y={272}
+                    textAnchor="middle"
+                    fill="#636b78"
+                    fontSize={8.2}
+                    fontFamily="Geist Mono, monospace"
+                  >
+                    Hard {row.hard.split(' ')[0]}
+                  </text>
+                </g>
+              );
+            })}
+          </svg>
+
+          <div style={{ overflowX: 'auto' }}>
+            <table className="t4-table">
+              <thead>
+                <tr>
+                  <th>MODEL</th>
+                  <th>HARNESS & CONTEXT WINDOW</th>
+                  <th>STRICT (12)</th>
+                  <th>EASY (T1–T2)</th>
+                  <th>HARD (T3–T6)</th>
+                  <th>VALID</th>
+                  <th>NOTES</th>
+                </tr>
+              </thead>
+              <tbody>
+                {lb12.rows.map((row) => {
+                  const isOurs = row.category === 'ours_4turn';
+                  const isDroid = row.category === 'droid_full';
+                  return (
+                    <tr key={row.model}>
+                      <td style={{ color: isOurs ? 'var(--sb-mint)' : 'var(--sb-fg)', fontWeight: isOurs ? 700 : 500 }}>
+                        {row.model}
+                      </td>
+                      <td style={{ color: isDroid ? 'var(--sb-amber)' : 'var(--sb-fg-2)' }}>{row.harness}</td>
+                      <td style={{ color: isOurs ? 'var(--sb-mint)' : row.rate > 0 ? 'var(--sb-fg)' : 'var(--sb-alert)', fontWeight: 600 }}>
+                        {row.strict_label} ({row.rate.toFixed(1)}%)
+                      </td>
+                      <td>{row.easy}</td>
+                      <td style={{ color: isOurs ? 'var(--sb-mint)' : 'var(--sb-fg-2)' }}>{row.hard}</td>
+                      <td>{row.valid_rate.toFixed(2)}%</td>
+                      <td style={{ color: 'var(--sb-fg-3)', whiteSpace: 'normal' }}>{row.notes}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+
+          <div
+            className="sb-micro"
+            style={{
+              color: 'var(--sb-fg-2)',
+              lineHeight: 1.55,
+              borderTop: '1px solid var(--sb-line)',
+              paddingTop: 10,
+            }}
+          >
+            <strong style={{ color: 'var(--sb-amber)' }}>TRANSPARENT CONTEXT-WINDOW & PARTIAL-OBSERVABILITY DISCLOSURE:</strong>{' '}
+            Droid CLI runs (claude-fable-5.2, gemini-4-neon, claude-opus-5-5; amber bars) used a persistent stream-json
+            session retaining full-episode memory (up to 128–340 turns), whereas local 4B models (dagger_r2_100,
+            Qwen3-4B Base) and direct API baselines (gpt-6.2-astra, gpt-6.2-sol, qwen4-35b-a3b) were strictly restricted
+            to the frozen history_turns=4 sliding window. Mechanistically, claude-fable-5.2 docking T4 s3000 (128 turns),
+            T5 s3000 (68 turns), and T6 s3000 (84 turns) — plus claude-opus-5-5 docking T4 s3000 (340 turns) — directly
+            corroborates our history_turns=4 partial-observability diagnosis: under 4 turns, zero-shot API models go
+            0/6–0/24 on T4–T6, while full-episode memory unlocks stuck-thruster fault identification. *dagger_r2_100
+            scored 6, 5, 4 / 12 (15/36 = 41.7% pooled across Branch B draws; 249/540 = 46.11% full test-180 ×3 cert)
+            while staying #1 among all history_turns=4 models and ahead of full-memory gemini-4-neon (33.3%) and
+            claude-opus-5-5 (16.7%).
+          </div>
+        </section>
+
+        {/* SECTION 3B: COMPANION DEC 2026 ZERO-SHOT FRONTIER BASELINES (PAIRED 36-SCENARIO SLICE) */}
         <section className="t4-card">
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
             <div>
-              <span className="sb-label">DEC 2026 ZERO-SHOT FRONTIER BASELINES · PAIRED 36-SCENARIO SLICE</span>
+              <span className="sb-label">COMPANION: DEC 2026 ZERO-SHOT FRONTIER BASELINES · PAIRED 36-SCENARIO SLICE</span>
               <div className="sb-micro" style={{ color: 'var(--sb-fg-3)', marginTop: 2 }}>
                 IDENTICAL {metrics.frontier_dec2026.slice.toUpperCase()} · FROZEN FFI {metrics.frontier_dec2026.ffi_commit} · BUDGET ABORTS EXCLUDED FROM DENOMINATORS
               </div>
