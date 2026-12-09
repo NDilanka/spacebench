@@ -249,6 +249,15 @@ html, body, #root {
   flex-shrink: 0;
 }
 
+@media (max-width: 1380px) {
+  .halo-brand-sub {
+    display: none;
+  }
+  .halo-nav-btn {
+    padding: 0 11px;
+  }
+}
+
 .halo-status-inline {
   display: inline-flex;
   align-items: center;
