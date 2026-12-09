@@ -6,6 +6,7 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import type { CameraOpticsMode, CameraPreset, InterpolatedSample, SimulatedFlight } from '../types/replay';
+import { sampleFlightAtTime } from '../sim/interpolate';
 import { cloneSpacecraftAssets, loadSpacecraftAssets } from './modelLoader';
 import {
   computeTargetEv100,
@@ -35,6 +36,8 @@ interface DockViewportProps {
   showVectors: boolean;
   showCorridor: boolean;
   isPlaying: boolean;
+  liveTimeRef?: React.MutableRefObject<number>;
+  playbackSpeed?: number;
   label?: string;
   compact?: boolean;
   orbitSync?: OrbitSyncState | null;
@@ -64,6 +67,8 @@ export const DockViewport: React.FC<DockViewportProps> = ({
   showVectors,
   showCorridor,
   isPlaying,
+  liveTimeRef,
+  playbackSpeed = 4,
   label,
   compact = false,
   orbitSync,
@@ -87,6 +92,9 @@ export const DockViewport: React.FC<DockViewportProps> = ({
   const showVectorsRef = useRef(showVectors);
   const showCorridorRef = useRef(showCorridor);
   const isPlayingRef = useRef(isPlaying);
+  const liveTimeRefObj = useRef<React.MutableRefObject<number> | undefined>(liveTimeRef);
+  const playbackSpeedRef = useRef<number>(playbackSpeed);
+  const flightLiveRef = useRef<SimulatedFlight | null>(flight);
   const orbitOffsetRef = useRef<THREE.Vector3>(new THREE.Vector3(-22, 11, 18));
   const applyingSyncRef = useRef(false);
   const onOrbitChangeRef = useRef(onOrbitChange);
@@ -101,6 +109,9 @@ export const DockViewport: React.FC<DockViewportProps> = ({
   showVectorsRef.current = showVectors;
   showCorridorRef.current = showCorridor;
   isPlayingRef.current = isPlaying;
+  liveTimeRefObj.current = liveTimeRef;
+  playbackSpeedRef.current = playbackSpeed;
+  flightLiveRef.current = flight;
   onOrbitChangeRef.current = onOrbitChange;
 
   // Apply external orbit camera sync (for Side-by-Side Comparison Mode)
@@ -260,6 +271,12 @@ export const DockViewport: React.FC<DockViewportProps> = ({
     const tmpShadowCenter = new THREE.Vector3();
     const tmpSunWorld = new THREE.Vector3();
     const tmpPlumeCentroid = new THREE.Vector3();
+    const tmpPassivePos = new THREE.Vector3();
+    const tmpRingWorld = new THREE.Vector3();
+    const tmpChaserUp = new THREE.Vector3();
+    const tmpBoresightLook = new THREE.Vector3();
+    const smoothedPlumes = new Float32Array(16);
+    let smoothedPlumeLightIntensity = 0;
     const orbitalState: OrbitalLightingState = computeOrbitalLighting(0, orbitalPhaseRef.current, betaDegRef.current);
     let currentEv100 = NASA_DAY_EV100;
     let lastShadowHalfExtent = 18;
@@ -268,7 +285,13 @@ export const DockViewport: React.FC<DockViewportProps> = ({
     const renderFrame = (nowMs: number) => {
       animId = requestAnimationFrame(renderFrame);
       const rig = rigRef.current;
-      const cur = sampleRef.current;
+      // Sample atomically inside rAF from continuous liveTimeRef when available (zero React frame skew)
+      const activeFlight = flightLiveRef.current;
+      const timeRef = liveTimeRefObj.current;
+      const cur =
+        activeFlight && timeRef
+          ? sampleFlightAtTime(activeFlight, timeRef.current, isPlayingRef.current, playbackSpeedRef.current)
+          : sampleRef.current;
 
       if (rig && cur) {
         physToThree(cur.targetPosI, tmpTargetPos);
@@ -308,8 +331,8 @@ export const DockViewport: React.FC<DockViewportProps> = ({
         const phaseOffsetRad = THREE.MathUtils.degToRad(orbitalState.orbitalAnomalyDeg);
         earthHorizon.updateSun(tmpSunWorld, orbitalState.earthTrackRad, phaseOffsetRad);
 
-        // Track tight AM0 sun shadow frustum around Dragon + IDA-2 / Harmony docking zone
-        const range = Math.max(0.5, cur.frame.ring.range_m);
+        // Continuous interpolated range (ZERO discrete turn-boundary jumps for camera, shadows & lights!)
+        const range = Math.max(0.5, cur.interpRangeM);
         if (range < 45) {
           tmpShadowCenter.lerpVectors(tmpChaserPos, tmpTargetPos, 0.5);
           const half = Math.min(28, Math.max(14, range * 0.52 + 12));
@@ -417,35 +440,48 @@ export const DockViewport: React.FC<DockViewportProps> = ({
         const drawCount = Math.max(1, cur.turnIndex + 1);
         rig.trailActive.geometry.setDrawRange(0, drawCount);
 
-        // Update empirical vacuum Draco RCS plumes (iss073e0814070 clipped ivory core + cool halo)
-        const flicker = isPlayingRef.current ? 0.92 + 0.16 * Math.sin(nowMs * 0.05) : 1.0;
+        // Update empirical vacuum Draco RCS plumes without toggling visibility or recompiling shaders:
+        // keep all 16 plume rigs permanently mounted/visible and modulate only scale & opacity smoothly.
+        const flicker = isPlayingRef.current ? 0.94 + 0.08 * Math.sin(nowMs * 0.04) : 1.0;
         let activePlumeWeight = 0;
         tmpPlumeCentroid.set(0, 0, 0);
         const nightPlumeBoost = 1.0 + 0.45 * nightBoost;
+        const plumeAlphaBlend = isPlayingRef.current ? 0.42 : 1.0;
         for (let j = 0; j < rig.plumes.length; j++) {
-          const intensity = cur.thrusterActive[j] ?? 0;
+          const targetInt = cur.thrusterActive[j] ?? 0;
+          const intensity =
+            smoothedPlumes[j] + (targetInt - smoothedPlumes[j]) * plumeAlphaBlend;
+          smoothedPlumes[j] = intensity < 0.002 ? 0 : intensity;
           const p = rig.plumes[j];
-          if (intensity > 0.01) {
-            p.group.visible = true;
-            const lenScale = (0.72 + 0.68 * intensity) * flicker * nightPlumeBoost;
-            const radScale = (0.82 + 0.28 * intensity) * (1.0 + 0.15 * nightBoost);
+          if (smoothedPlumes[j] > 0.002) {
+            const k = smoothedPlumes[j];
+            const lenScale = (0.72 + 0.68 * k) * flicker * nightPlumeBoost;
+            const radScale = (0.82 + 0.28 * k) * (1.0 + 0.15 * nightBoost);
             p.group.scale.set(radScale, lenScale, radScale);
-            p.innerMat.opacity = Math.min(1.0, (0.55 + 0.40 * intensity) * nightPlumeBoost);
-            p.outerMat.opacity = Math.min(0.58, (0.22 + 0.26 * intensity) * nightPlumeBoost);
-            p.flashMat.opacity = Math.min(1.0, (0.65 + 0.35 * intensity) * nightPlumeBoost);
-            tmpPlumeCentroid.addScaledVector(p.group.position, intensity);
-            activePlumeWeight += intensity;
+            p.innerMat.opacity = Math.min(1.0, (0.55 + 0.40 * k) * k * nightPlumeBoost);
+            p.outerMat.opacity = Math.min(0.58, (0.22 + 0.26 * k) * k * nightPlumeBoost);
+            p.flashMat.opacity = Math.min(1.0, (0.65 + 0.35 * k) * k * nightPlumeBoost);
+            tmpPlumeCentroid.addScaledVector(p.group.position, k);
+            activePlumeWeight += k;
           } else {
-            p.group.visible = false;
+            p.group.scale.set(0.0001, 0.0001, 0.0001);
+            p.innerMat.opacity = 0;
+            p.outerMat.opacity = 0;
+            p.flashMat.opacity = 0;
           }
         }
+        const targetLightInt =
+          activePlumeWeight > 0.01
+            ? (0.8 + 11.5 * nightBoost) * Math.min(1.6, activePlumeWeight) * flicker
+            : 0;
         if (activePlumeWeight > 0.01) {
           tmpPlumeCentroid.divideScalar(activePlumeWeight);
           rig.dracoPlumeLight.position.copy(tmpPlumeCentroid);
-          rig.dracoPlumeLight.intensity = (0.8 + 11.5 * nightBoost) * Math.min(1.6, activePlumeWeight) * flicker;
-        } else {
-          rig.dracoPlumeLight.intensity = 0;
         }
+        smoothedPlumeLightIntensity +=
+          (targetLightInt - smoothedPlumeLightIntensity) * plumeAlphaBlend;
+        rig.dracoPlumeLight.intensity =
+          smoothedPlumeLightIntensity < 0.005 ? 0 : smoothedPlumeLightIntensity;
 
         // Update orientation axes and relative velocity vector (hidden in Boresight for clear COAS view)
         rig.axesGroup.visible = showVectorsRef.current && !isBoresight;
@@ -461,7 +497,7 @@ export const DockViewport: React.FC<DockViewportProps> = ({
           rig.velArrow.visible = false;
         }
 
-        // Camera positioning by preset
+        // Camera positioning by preset (atomic with pose update, continuous range, zero per-frame allocs)
         if (preset === 'orbit') {
           controls.enabled = true;
           controls.target.copy(tmpChaserPos);
@@ -483,18 +519,22 @@ export const DockViewport: React.FC<DockViewportProps> = ({
               .addScaledVector(tmpForward, -dist)
               .addScaledVector(tmpUp, heightOff)
               .addScaledVector(tmpSide, sideOff);
-            const passivePos = new THREE.Vector3(-5, 0, 0).applyQuaternion(tmpTargetQuat).add(tmpTargetPos);
-            tmpLook.lerpVectors(tmpChaserPos, passivePos, range < 40 ? 0.48 : 0.22);
+            tmpPassivePos.set(-5, 0, 0).applyQuaternion(tmpTargetQuat).add(tmpTargetPos);
+            // C1 smoothstep blend across 55m..25m (eliminates discontinuous 40m camera snap!)
+            const uClose = Math.min(1, Math.max(0, (55 - range) / 30));
+            const lookBlend = 0.22 + 0.26 * (uClose * uClose * (3 - 2 * uClose));
+            tmpLook.lerpVectors(tmpChaserPos, tmpPassivePos, lookBlend);
             camera.up.copy(tmpUp);
             camera.lookAt(tmpLook);
           } else if (preset === 'boresight') {
             // Chaser active docking port camera at +4.26m (just clear of +4.20m active petals) along +X_B
-            const ringWorld = new THREE.Vector3(4.26, 0, 0).applyQuaternion(tmpChaserQuat).add(tmpChaserPos);
+            tmpRingWorld.set(4.26, 0, 0).applyQuaternion(tmpChaserQuat).add(tmpChaserPos);
             tmpForward.set(1, 0, 0).applyQuaternion(tmpChaserQuat);
-            const chaserUp = new THREE.Vector3(0, 1, 0).applyQuaternion(tmpChaserQuat);
-            camera.position.copy(ringWorld);
-            camera.up.copy(chaserUp);
-            camera.lookAt(ringWorld.clone().addScaledVector(tmpForward, 50));
+            tmpChaserUp.set(0, 1, 0).applyQuaternion(tmpChaserQuat);
+            camera.position.copy(tmpRingWorld);
+            camera.up.copy(tmpChaserUp);
+            tmpBoresightLook.copy(tmpRingWorld).addScaledVector(tmpForward, 50);
+            camera.lookAt(tmpBoresightLook);
           } else if (preset === 'corridor') {
             tmpForward.set(1, 0, 0).applyQuaternion(tmpTargetQuat);
             tmpSide.set(0, 0, 1).applyQuaternion(tmpTargetQuat);
@@ -558,6 +598,10 @@ export const DockViewport: React.FC<DockViewportProps> = ({
 
     const rig = buildSpaceScene(scene, curFlight.brief, curFlight);
     rigRef.current = rig;
+    // Pre-compile all plume, corridor, and light shader pipelines upfront (zero hitch on first ignition)
+    if (rendererRef.current && cameraRef.current) {
+      rendererRef.current.compile(scene, cameraRef.current);
+    }
 
     let cancelled = false;
     const maxAniso = rendererRef.current?.capabilities.getMaxAnisotropy() ?? 8;
@@ -566,6 +610,9 @@ export const DockViewport: React.FC<DockViewportProps> = ({
         if (cancelled) return;
         const clones = cloneSpacecraftAssets(assets);
         rig.attachGlbModels(clones);
+        if (rendererRef.current && cameraRef.current) {
+          rendererRef.current.compile(scene, cameraRef.current);
+        }
         setGlbLoaded(true);
       })
       .catch((err) => {
@@ -613,26 +660,35 @@ export const DockViewport: React.FC<DockViewportProps> = ({
             )}
           </div>
         )}
-        {activeFrame && (
+        {activeFrame && sample && (
           <div className="viewport-badge" style={{ gap: 10 }}>
             <span className="sb-micro" style={{ color: 'var(--sb-fg-2)' }}>
               RNG{' '}
               <strong style={{ color: 'var(--sb-fg)' }}>
-                {activeFrame.ring.range_m.toFixed(2)}m
+                {sample.interpRangeM.toFixed(2)}m
               </strong>
             </span>
             <span className="sb-micro" style={{ color: 'var(--sb-fg-2)' }}>
               RATE{' '}
               <strong style={{ color: 'var(--sb-fg)' }}>
-                {activeFrame.ring.closing_m_s >= 0 ? '+' : ''}
-                {activeFrame.ring.closing_m_s.toFixed(3)}m/s
+                {sample.interpClosingMS >= 0 ? '+' : ''}
+                {sample.interpClosingMS.toFixed(3)}m/s
               </strong>
             </span>
-            {firingCount > 0 && (
-              <span className="sb-chip sb-chip--orange" style={{ height: 18, fontSize: 9 }}>
-                RCS FIRE ×{firingCount}
-              </span>
-            )}
+            <span
+              className="sb-chip sb-chip--orange"
+              style={{
+                height: 18,
+                minWidth: 74,
+                justifyContent: 'center',
+                fontSize: 9,
+                opacity: firingCount > 0 ? 1 : 0,
+                transition: 'opacity 90ms linear',
+              }}
+              aria-hidden={firingCount === 0}
+            >
+              RCS FIRE ×{Math.max(1, firingCount)}
+            </span>
           </div>
         )}
       </div>

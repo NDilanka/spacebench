@@ -72,14 +72,17 @@ function computeThrusterIntensities(
   }
 
   // During playback, guarantee short pulses (e.g. 7 ticks = 35ms) stay visible for at least ~180ms of wall time
+  // with smooth rise/decay edges (zero harsh 0->1 snap at turn onset)
   const minVisualTicks = Math.max(18, Math.round((0.18 * playbackSpeed) / 0.005));
   for (let j = 0; j < 16; j++) {
     if (on[j] <= 0) continue;
     const visEnd = Math.max(on[j], minVisualTicks);
     if (ticksIntoTurn >= 0 && ticksIntoTurn <= visEnd) {
-      const fade = ticksIntoTurn <= on[j] ? 1 : Math.max(0.2, 1 - (ticksIntoTurn - on[j]) / Math.max(1, visEnd - on[j]));
+      const rampIn = Math.min(1, ticksIntoTurn / Math.max(2, Math.min(6, on[j] * 0.35)));
+      const tailU = ticksIntoTurn <= on[j] ? 0 : (ticksIntoTurn - on[j]) / Math.max(1, visEnd - on[j]);
+      const fade = 0.5 * (1 + Math.cos(Math.PI * Math.min(1, Math.max(0, tailU))));
       const scale = Math.min(1, 0.55 + 0.45 * (on[j] / 120));
-      out[j] = fade * scale;
+      out[j] = Math.max(0.02, rampIn) * fade * scale;
     }
   }
   return out;
@@ -107,6 +110,8 @@ export function sampleFlightAtTime(
       chaserVelI: f0.chaser.vel_i,
       targetPosI: f0.target.pos_i,
       targetQuatDToI: f0.target.quat_d_to_i,
+      interpRangeM: f0.ring.range_m,
+      interpClosingMS: f0.ring.closing_m_s,
       thrusterActive: new Array<number>(16).fill(0),
       frame: f0,
       nextFrame: f0,
@@ -149,6 +154,8 @@ export function sampleFlightAtTime(
     chaserVelI: lerpVec3(f0.chaser.vel_i, f1.chaser.vel_i, alpha),
     targetPosI: lerpVec3(f0.target.pos_i, f1.target.pos_i, alpha),
     targetQuatDToI: slerpQuat(f0.target.quat_d_to_i, f1.target.quat_d_to_i, alpha),
+    interpRangeM: f0.ring.range_m + (f1.ring.range_m - f0.ring.range_m) * alpha,
+    interpClosingMS: f0.ring.closing_m_s + (f1.ring.closing_m_s - f0.ring.closing_m_s) * alpha,
     thrusterActive: computeThrusterIntensities(executingFrame, ticksIntoTurn, isPlaying, playbackSpeed),
     frame: frames[displayTurnIdx],
     nextFrame: f1,
@@ -171,6 +178,8 @@ export function sampleFlightAtTurn(
     chaserVelI: f.chaser.vel_i,
     targetPosI: f.target.pos_i,
     targetQuatDToI: f.target.quat_d_to_i,
+    interpRangeM: f.ring.range_m,
+    interpClosingMS: f.ring.closing_m_s,
     thrusterActive: computeThrusterIntensities(f, 0, false, 1),
     frame: f,
     nextFrame: f,

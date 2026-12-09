@@ -39,6 +39,11 @@ export const Tab1Explorer: React.FC<Tab1ExplorerProps> = ({ flights }) => {
   const [isPlaying, setIsPlaying] = useState<boolean>(false);
   const [speed, setSpeed] = useState<number>(4);
   const [simTimeS, setSimTimeS] = useState<number>(0);
+  const simTimeRef = useRef<number>(0);
+  const seekTime = useCallback((t: number) => {
+    simTimeRef.current = t;
+    setSimTimeS(t);
+  }, []);
 
   const filtered = useMemo(() => {
     const q = seedQuery.trim().toLowerCase();
@@ -67,7 +72,7 @@ export const Tab1Explorer: React.FC<Tab1ExplorerProps> = ({ flights }) => {
       .then((rep) => {
         if (cancelled) return;
         setActiveReplay(rep);
-        setSimTimeS(0);
+        seekTime(0);
         setIsPlaying(false);
       })
       .catch((e) => {
@@ -76,7 +81,7 @@ export const Tab1Explorer: React.FC<Tab1ExplorerProps> = ({ flights }) => {
     return () => {
       cancelled = true;
     };
-  }, [selectedMeta]);
+  }, [selectedMeta, seekTime]);
 
   const sim = useWasmSimulation(activeReplay);
   const flight = sim.flight;
@@ -90,12 +95,14 @@ export const Tab1Explorer: React.FC<Tab1ExplorerProps> = ({ flights }) => {
     jumpedIdRef.current = flight.replay.id;
     const targetFrame = flight.frames[Math.floor(flight.frames.length * 0.62)] ?? flight.frames[0];
     if (targetFrame) {
-      setSimTimeS(targetFrame.tick * flight.brief.dt_s);
+      seekTime(targetFrame.tick * flight.brief.dt_s);
     }
-  }, [flight]);
+  }, [flight, seekTime]);
 
-  // Playback loop
+  // Playback loop: advances continuous simTimeRef at native rAF for zero-jitter 3D rendering,
+  // while throttling React HUD state commits to ~15 Hz to avoid 60 Hz full-tree reconciliation.
   const lastRafRef = useRef<number | null>(null);
+  const lastHudCommitRef = useRef<number>(0);
   useEffect(() => {
     if (!isPlaying) {
       lastRafRef.current = null;
@@ -104,15 +111,19 @@ export const Tab1Explorer: React.FC<Tab1ExplorerProps> = ({ flights }) => {
     let raf = 0;
     const tick = (now: number) => {
       if (lastRafRef.current !== null) {
-        const dt = Math.min(0.1, (now - lastRafRef.current) / 1000);
-        setSimTimeS((prev) => {
-          const next = prev + dt * speed * 4.0;
-          if (next >= maxTimeS) {
-            setIsPlaying(false);
-            return maxTimeS;
-          }
-          return next;
-        });
+        const dt = Math.min(0.05, (now - lastRafRef.current) / 1000);
+        const next = simTimeRef.current + dt * speed * 4.0;
+        if (next >= maxTimeS) {
+          simTimeRef.current = maxTimeS;
+          setSimTimeS(maxTimeS);
+          setIsPlaying(false);
+          return;
+        }
+        simTimeRef.current = next;
+        if (now - lastHudCommitRef.current >= 66) {
+          lastHudCommitRef.current = now;
+          setSimTimeS(next);
+        }
       }
       lastRafRef.current = now;
       raf = requestAnimationFrame(tick);
@@ -131,9 +142,9 @@ export const Tab1Explorer: React.FC<Tab1ExplorerProps> = ({ flights }) => {
       if (!flight || !sample) return;
       setIsPlaying(false);
       const nextIdx = Math.max(0, Math.min(flight.frames.length - 1, sample.turnIndex + delta));
-      setSimTimeS(flight.frames[nextIdx].tick * flight.brief.dt_s);
+      seekTime(flight.frames[nextIdx].tick * flight.brief.dt_s);
     },
-    [flight, sample],
+    [flight, sample, seekTime],
   );
 
   const strictInFilter = useMemo(() => filtered.filter((f) => f.strict).length, [filtered]);
@@ -256,44 +267,11 @@ export const Tab1Explorer: React.FC<Tab1ExplorerProps> = ({ flights }) => {
             </div>
           </div>
 
-          <div className="flight-list" role="listbox" aria-label="Filtered test-180 flights">
-            {filtered.slice(0, 300).map((item) => {
-              const active = selectedMeta?.id === item.id;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  role="option"
-                  aria-selected={active}
-                  className={`flight-row ${active ? 'flight-row--active' : ''}`}
-                  onClick={() => setSelectedId(item.id)}
-                >
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
-                    <span className="sb-mono" style={{ fontSize: 12, fontWeight: 600 }}>
-                      T{item.tier}·{item.seed}
-                    </span>
-                    <span className="sb-micro" style={{ color: 'var(--sb-fg-3)' }}>
-                      {item.model === 'dagger_r2_100' ? `R2 D${item.draw}` : item.model === 'base_qwen3_4b' ? 'BASE' : item.model.toUpperCase()}
-                    </span>
-                  </div>
-                  <span className={`hd-tag ${item.strict ? 'hd-tag--mint' : 'hd-tag--alert'}`}>
-                    {item.strict ? 'DOCK' : item.outcome.replace('contact_out_of_limits', 'LIMIT').replace('corridor_breach', 'CORRIDOR').replace('fuel_exhausted', 'FUEL').replace('hull_collision', 'HULL').toUpperCase()}
-                  </span>
-                  <span className="sb-micro" style={{ color: 'var(--sb-fg-3)' }}>
-                    {item.turns}T · {(item.impulse / 1000).toFixed(0)}k N·s
-                  </span>
-                  <span className="sb-micro" style={{ textAlign: 'right', color: item.holds === 3 ? 'var(--sb-mint)' : 'var(--sb-fg-3)' }}>
-                    H {item.holds}/3
-                  </span>
-                </button>
-              );
-            })}
-            {filtered.length > 300 && (
-              <div className="sb-micro" style={{ padding: '10px 12px', color: 'var(--sb-fg-3)' }}>
-                Showing 300 of {filtered.length}. Filter by Tier, Draw, or Seed to narrow.
-              </div>
-            )}
-          </div>
+          <FlightManifestList
+            filtered={filtered}
+            selectedId={selectedMeta?.id ?? null}
+            onSelect={setSelectedId}
+          />
         </aside>
 
         {/* CENTER: Full-Bleed 3D Orbital Docking Viewport */}
@@ -306,6 +284,8 @@ export const Tab1Explorer: React.FC<Tab1ExplorerProps> = ({ flights }) => {
             showCorridor={showCorridor}
             showVectors={showVectors}
             isPlaying={isPlaying}
+            liveTimeRef={simTimeRef}
+            playbackSpeed={speed}
             label={
               selectedMeta
                 ? `${modelDisplayName(selectedMeta.model, selectedMeta.draw)} · T${selectedMeta.tier} SEED ${selectedMeta.seed}`
@@ -550,7 +530,7 @@ export const Tab1Explorer: React.FC<Tab1ExplorerProps> = ({ flights }) => {
             className="hd-btn"
             onClick={() => {
               setIsPlaying(false);
-              setSimTimeS(0);
+              seekTime(0);
             }}
             title="Reset to Turn 0"
           >
@@ -578,7 +558,7 @@ export const Tab1Explorer: React.FC<Tab1ExplorerProps> = ({ flights }) => {
             value={Math.min(simTimeS, maxTimeS)}
             onChange={(e) => {
               setIsPlaying(false);
-              setSimTimeS(Number(e.target.value));
+              seekTime(Number(e.target.value));
             }}
           />
         </div>
@@ -594,3 +574,62 @@ export const Tab1Explorer: React.FC<Tab1ExplorerProps> = ({ flights }) => {
     </div>
   );
 };
+
+const FlightManifestList: React.FC<{
+  filtered: Test180FlightMeta[];
+  selectedId: string | null;
+  onSelect: (id: string) => void;
+}> = React.memo(({ filtered, selectedId, onSelect }) => (
+  <div className="flight-list" role="listbox" aria-label="Filtered test-180 flights">
+    {filtered.slice(0, 300).map((item) => {
+      const active = selectedId === item.id;
+      return (
+        <button
+          key={item.id}
+          type="button"
+          role="option"
+          aria-selected={active}
+          className={`flight-row ${active ? 'flight-row--active' : ''}`}
+          onClick={() => onSelect(item.id)}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
+            <span className="sb-mono" style={{ fontSize: 12, fontWeight: 600 }}>
+              T{item.tier}·{item.seed}
+            </span>
+            <span className="sb-micro" style={{ color: 'var(--sb-fg-3)' }}>
+              {item.model === 'dagger_r2_100'
+                ? `R2 D${item.draw}`
+                : item.model === 'base_qwen3_4b'
+                  ? 'BASE'
+                  : item.model.toUpperCase()}
+            </span>
+          </div>
+          <span className={`hd-tag ${item.strict ? 'hd-tag--mint' : 'hd-tag--alert'}`}>
+            {item.strict
+              ? 'DOCK'
+              : item.outcome
+                  .replace('contact_out_of_limits', 'LIMIT')
+                  .replace('corridor_breach', 'CORRIDOR')
+                  .replace('fuel_exhausted', 'FUEL')
+                  .replace('hull_collision', 'HULL')
+                  .toUpperCase()}
+          </span>
+          <span className="sb-micro" style={{ color: 'var(--sb-fg-3)' }}>
+            {item.turns}T · {(item.impulse / 1000).toFixed(0)}k N·s
+          </span>
+          <span
+            className="sb-micro"
+            style={{ textAlign: 'right', color: item.holds === 3 ? 'var(--sb-mint)' : 'var(--sb-fg-3)' }}
+          >
+            H {item.holds}/3
+          </span>
+        </button>
+      );
+    })}
+    {filtered.length > 300 && (
+      <div className="sb-micro" style={{ padding: '10px 12px', color: 'var(--sb-fg-3)' }}>
+        Showing 300 of {filtered.length}. Filter by Tier, Draw, or Seed to narrow.
+      </div>
+    )}
+  </div>
+));

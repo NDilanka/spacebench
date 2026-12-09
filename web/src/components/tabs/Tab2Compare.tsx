@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Pause, Play, RotateCcw } from 'lucide-react';
 import { DockViewport, type OrbitSyncState } from '../../scene/DockViewport';
 import { sampleFlightAtTime } from '../../sim/interpolate';
@@ -35,6 +35,11 @@ export const Tab2Compare: React.FC<Tab2CompareProps> = ({ flights }) => {
   const [isPlaying, setIsPlaying] = useState<boolean>(false);
   const [speed, setSpeed] = useState<number>(4);
   const [simTimeS, setSimTimeS] = useState<number>(0);
+  const simTimeRef = useRef<number>(0);
+  const seekTime = useCallback((t: number) => {
+    simTimeRef.current = t;
+    setSimTimeS(t);
+  }, []);
 
   const key = `t${tier}_s${seed}`;
 
@@ -61,14 +66,14 @@ export const Tab2Compare: React.FC<Tab2CompareProps> = ({ flights }) => {
         if (cancelled) return;
         setLeftReplay(l);
         setRightReplay(r);
-        setSimTimeS(0);
+        seekTime(0);
         setIsPlaying(false);
       })
       .catch(() => {});
     return () => {
       cancelled = true;
     };
-  }, [leftMeta, rightMeta]);
+  }, [leftMeta, rightMeta, seekTime]);
 
   const leftSim = useWasmSimulation(leftReplay);
   const rightSim = useWasmSimulation(rightReplay);
@@ -85,10 +90,11 @@ export const Tab2Compare: React.FC<Tab2CompareProps> = ({ flights }) => {
     jumpedPairRef.current = pairKey;
     const refFlight = rightFlight;
     const targetFrame = refFlight.frames[Math.floor(refFlight.frames.length * 0.58)] ?? refFlight.frames[0];
-    if (targetFrame) setSimTimeS(targetFrame.tick * refFlight.brief.dt_s);
-  }, [leftFlight, rightFlight]);
+    if (targetFrame) seekTime(targetFrame.tick * refFlight.brief.dt_s);
+  }, [leftFlight, rightFlight, seekTime]);
 
   const lastRafRef = useRef<number | null>(null);
+  const lastHudCommitRef = useRef<number>(0);
   useEffect(() => {
     if (!isPlaying) {
       lastRafRef.current = null;
@@ -97,15 +103,19 @@ export const Tab2Compare: React.FC<Tab2CompareProps> = ({ flights }) => {
     let raf = 0;
     const step = (now: number) => {
       if (lastRafRef.current !== null) {
-        const dt = Math.min(0.1, (now - lastRafRef.current) / 1000);
-        setSimTimeS((prev) => {
-          const next = prev + dt * speed * 4.0;
-          if (next >= maxTimeS) {
-            setIsPlaying(false);
-            return maxTimeS;
-          }
-          return next;
-        });
+        const dt = Math.min(0.05, (now - lastRafRef.current) / 1000);
+        const next = simTimeRef.current + dt * speed * 4.0;
+        if (next >= maxTimeS) {
+          simTimeRef.current = maxTimeS;
+          setSimTimeS(maxTimeS);
+          setIsPlaying(false);
+          return;
+        }
+        simTimeRef.current = next;
+        if (now - lastHudCommitRef.current >= 66) {
+          lastHudCommitRef.current = now;
+          setSimTimeS(next);
+        }
       }
       lastRafRef.current = now;
       raf = requestAnimationFrame(step);
@@ -246,6 +256,8 @@ export const Tab2Compare: React.FC<Tab2CompareProps> = ({ flights }) => {
             showCorridor
             showVectors={false}
             isPlaying={isPlaying}
+            liveTimeRef={simTimeRef}
+            playbackSpeed={speed}
             compact
             orbitSync={orbitSync}
             onOrbitChange={setOrbitSync}
@@ -266,6 +278,8 @@ export const Tab2Compare: React.FC<Tab2CompareProps> = ({ flights }) => {
             showCorridor
             showVectors={false}
             isPlaying={isPlaying}
+            liveTimeRef={simTimeRef}
+            playbackSpeed={speed}
             compact
             orbitSync={orbitSync}
             onOrbitChange={setOrbitSync}
@@ -296,7 +310,7 @@ export const Tab2Compare: React.FC<Tab2CompareProps> = ({ flights }) => {
             className="hd-btn"
             onClick={() => {
               setIsPlaying(false);
-              setSimTimeS(0);
+              seekTime(0);
             }}
           >
             <RotateCcw size={13} />
@@ -322,7 +336,7 @@ export const Tab2Compare: React.FC<Tab2CompareProps> = ({ flights }) => {
             value={Math.min(simTimeS, maxTimeS)}
             onChange={(e) => {
               setIsPlaying(false);
-              setSimTimeS(Number(e.target.value));
+              seekTime(Number(e.target.value));
             }}
           />
         </div>

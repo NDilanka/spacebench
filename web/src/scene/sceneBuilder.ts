@@ -519,7 +519,9 @@ export function buildSpaceScene(scene: THREE.Scene, brief: WasmBrief, flight: Si
     const group = new THREE.Group();
     group.position.copy(pos);
     group.quaternion.setFromUnitVectors(upAxis, exhaustDir);
-    group.visible = false;
+    // Keep all 16 plume rigs permanently visible & pre-compiled; modulate only scale/opacity (zero ignition churn)
+    group.visible = true;
+    group.scale.set(0.0001, 0.0001, 0.0001);
 
     // HDR warm ivory-white throat core (>1.0 triggers subtle optical bloom right at cavity lip)
     const innerMat = track(
@@ -527,7 +529,7 @@ export function buildSpaceScene(scene: THREE.Scene, brief: WasmBrief, flight: Si
         color: new THREE.Color(2.6, 2.42, 2.18),
         map: coreTex,
         transparent: true,
-        opacity: 0.85,
+        opacity: 0,
         blending: THREE.AdditiveBlending,
         side: THREE.DoubleSide,
         depthWrite: false,
@@ -540,7 +542,7 @@ export function buildSpaceScene(scene: THREE.Scene, brief: WasmBrief, flight: Si
         color: new THREE.Color(0.92, 0.96, 1.05),
         map: haloTex,
         transparent: true,
-        opacity: 0.42,
+        opacity: 0,
         blending: THREE.AdditiveBlending,
         side: THREE.DoubleSide,
         depthWrite: false,
@@ -552,7 +554,7 @@ export function buildSpaceScene(scene: THREE.Scene, brief: WasmBrief, flight: Si
         color: new THREE.Color(3.1, 2.85, 2.5),
         map: flashTex,
         transparent: true,
-        opacity: 0.9,
+        opacity: 0,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
         toneMapped: false,

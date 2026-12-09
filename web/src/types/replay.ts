@@ -220,6 +220,8 @@ export interface InterpolatedSample {
   chaserVelI: Vec3;
   targetPosI: Vec3;
   targetQuatDToI: Quat;
+  interpRangeM: number;
+  interpClosingMS: number;
   thrusterActive: number[]; // length 16, 0..1 intensity
   frame: WasmFrame;
   nextFrame: WasmFrame;
