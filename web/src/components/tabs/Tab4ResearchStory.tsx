@@ -118,22 +118,24 @@ export const Tab4ResearchStory: React.FC = () => {
 
           <p style={{ margin: 0, maxWidth: 1020, color: 'var(--sb-fg-2)', fontSize: 13.5, lineHeight: 1.55 }}>
             Using interactive DAgger takeover mining, anti-chatter filtering, and self-distilled general replay on the
-            frozen SpaceBench 6-DOF simulator, a single LoRA adapter (r=64, alpha=128) lifts Qwen3-4B-Instruct-2507 from
-            paired Base 0/540 (0.00%) to clean-room certified 249/540 (46.11%, 180 held-out scenarios repeated 3 times;
-            180-scenario 95% CI [40.38%, 51.84%], p=2.21e-75) — closely matching the bundled 720-flight explorer series
-            (246/540 = 45.56% + Base 0/180; combined 6-draw stability 495/1,080 = 45.83%), transferring to 14/30 (46.67%)
-            on fresh unseen judge-30, beating Dec 2026 zero-shot frontier baselines on the paired 36-scenario slice, and
-            preserving general chat at statistical parity (400/400 dual-order blind verdicts, 0/400 leaks).
+            frozen SpaceBench 6-DOF simulator, a single LoRA adapter (r=64, alpha=128) lifts Qwen3-4B-Instruct-2507 by{' '}
+            <strong style={{ color: 'var(--sb-fg)' }}>+46.11 pp</strong> from paired Base 0/540 (0.00%) to clean-room
+            certified 249/540 (46.11%, 180 held-out scenarios repeated 3 times; 180-scenario clustered 95% CI [40.38%,
+            51.84%], per-draw exact McNemar p≤6.62e-24 across all 3 seeds) — closely matching the bundled 720-flight
+            explorer series (246/540 = 45.56% + Base 0/180; combined 6-draw stability 495/1,080 = 45.83%), transferring to
+            14/30 (46.67%) on fresh unseen judge-30, ranking #1 among all 4-turn models on the matched 12-flight slice
+            (15/36 = 41.7%), and preserving general chat at statistical parity (400/400 dual-order verdicts, 47.25%
+            half-tie / 57.5% win+tie, 0/400 leaks).
           </p>
 
           <div className="t4-kpi-grid">
             <div className="t4-kpi-cell">
-              <span className="sb-micro">CLEAN-ROOM TEST-180 ×3</span>
+              <span className="sb-micro">PAIRED CERT (249/540)</span>
               <span className="t4-kpi-num" style={{ color: 'var(--sb-mint)' }}>
-                {cert.r2_rate.toFixed(2)}%
+                +{cert.r2_rate.toFixed(2)} pp
               </span>
               <span className="sb-micro" style={{ color: 'var(--sb-fg-3)' }}>
-                {cert.r2_strict}/{cert.r2_total} VS 0/540 · P={cert.mcnemar_p.toUpperCase()}
+                CI [40.38, 51.84]% · P≤6.62E-24/DRAW
               </span>
             </div>
             <div className="t4-kpi-cell">
@@ -146,19 +148,19 @@ export const Tab4ResearchStory: React.FC = () => {
               </span>
             </div>
             <div className="t4-kpi-cell">
-              <span className="sb-micro">8-MODEL 12-FLIGHT LEADERBOARD</span>
-              <span className="t4-kpi-num">#2 OF 8 · 41.7%</span>
+              <span className="sb-micro">MATCHED-12 (15/36) VS CERT</span>
+              <span className="t4-kpi-num">41.7% · #1 4-TURN</span>
               <span className="sb-micro" style={{ color: 'var(--sb-fg-3)' }}>
-                #1 OF 4-TURN MODELS · 46.1% CERT
+                #2 OF 8 OVERALL · 249/540 = 46.1%
               </span>
             </div>
             <div className="t4-kpi-cell">
-              <span className="sb-micro">GENCAP + BLIND CHAT</span>
+              <span className="sb-micro">BLIND CHAT + GENCAP</span>
               <span className="t4-kpi-num">
-                {g.gsm8k_r2.toFixed(1)}% / 22–22
+                47.25% / {g.gsm8k_r2.toFixed(1)}%
               </span>
               <span className="sb-micro" style={{ color: 'var(--sb-fg-3)' }}>
-                GSM8K · SONNET 5.5 TIE · 0 LEAKS
+                HALF-TIE (57.5% W+T) · GSM8K · 0 LEAKS
               </span>
             </div>
             <div className="t4-kpi-cell">
@@ -206,19 +208,20 @@ export const Tab4ResearchStory: React.FC = () => {
                 <tr style={{ borderTop: '1px solid var(--sb-line-strong)', fontWeight: 700 }}>
                   <td>POOLED ×3</td>
                   <td style={{ color: 'var(--sb-mint)' }}>
-                    {cert.r2_strict}/{cert.r2_total} ({cert.r2_rate.toFixed(2)}%)
+                    {cert.r2_strict}/{cert.r2_total} (+{cert.r2_rate.toFixed(2)} pp)
                   </td>
                   <td style={{ color: 'var(--sb-alert)' }}>0/540 (0.00%)</td>
                   <td>{cert.r2_valid_rate.toFixed(3)}%</td>
-                  <td style={{ color: 'var(--sb-mint)' }}>{cert.mcnemar_p}</td>
+                  <td style={{ color: 'var(--sb-mint)' }}>p≤6.62e-24/draw</td>
                 </tr>
               </tbody>
             </table>
 
             <div className="sb-micro" style={{ color: 'var(--sb-fg-2)', lineHeight: 1.5 }}>
               PER-TIER CLEAN-ROOM (n=90/TIER):{' '}
-              {cert.per_tier.map((t) => `T${t.tier} ${t.r2_strict}/${t.r2_total}`).join(' · ')} · 180-SCENARIO 95% CI [
-              {cert.r2_ci95_scenario[0].toFixed(2)}%, {cert.r2_ci95_scenario[1].toFixed(2)}%]
+              {cert.per_tier.map((t) => `T${t.tier} ${t.r2_strict}/${t.r2_total}`).join(' · ')} · 180-SCENARIO CLUSTERED
+              95% CI [{cert.r2_ci95_scenario[0].toFixed(2)}%, {cert.r2_ci95_scenario[1].toFixed(2)}%] · PER-DRAW MCNEMAR
+              p≤6.62e-24
             </div>
             <div className="sb-micro" style={{ color: 'var(--sb-fg-3)', lineHeight: 1.5 }}>
               SERIES SEPARATION: Clean-room Branch B (249/540 = 46.11% vs Base 0/540) is reported separately from the
@@ -255,9 +258,9 @@ export const Tab4ResearchStory: React.FC = () => {
                     <td style={{ color: 'var(--sb-mint)' }}>0 token diff</td>
                   </tr>
                   <tr>
-                    <td>Eval loss & size</td>
+                    <td>Eval loss & bytes</td>
                     <td>{s4.eval_loss_cert.toFixed(5)} vs {s4.eval_loss_orig.toFixed(5)} · {(s4.adapter_bytes / 1e6).toFixed(1)} MB</td>
-                    <td style={{ color: 'var(--sb-mint)' }}>exact bytes</td>
+                    <td style={{ color: 'var(--sb-fg-2)' }}>bf16 SHA differs</td>
                   </tr>
                   <tr>
                     <td>Rust FFI replay</td>
@@ -274,10 +277,13 @@ export const Tab4ResearchStory: React.FC = () => {
             </div>
 
             <div className="sb-micro" style={{ color: 'var(--sb-fg-3)', lineHeight: 1.5 }}>
-              Cold clean-room retrain (HF job {s4.job_id.slice(0, 12)}…) reproduced step {s4.global_step}, exact token
-              counts, exact {s4.train_loss.toFixed(4)} train loss, and exact {s4.adapter_bytes.toLocaleString()}-byte
-              adapter size; local Rust FFI verified {cert.ffi_episodes_exact.toLocaleString()}/{cert.ffi_episodes_exact.toLocaleString()} flights and{' '}
-              {cert.ffi_hashes_exact.toLocaleString()}/{cert.ffi_hashes_exact.toLocaleString()} canonical FNV-1a uint64 hashes with 0.000000 N·s impulse error.
+              Cold clean-room retrain (HF job {s4.job_id.slice(0, 12)}…) matched global_step={s4.global_step}, exact
+              token counts ({s4.attended_tokens.toLocaleString()} / {s4.output_tokens.toLocaleString()}), exact{' '}
+              {s4.adapter_bytes.toLocaleString()}-byte file size, and exact {s4.train_loss.toFixed(4)} train loss;
+              weight SHA-256 differs as expected from bf16 GPU non-determinism, and Branch B flew the locked adapter rev{' '}
+              {h.adapter_rev} ({cert.ffi_episodes_exact.toLocaleString()}/{cert.ffi_episodes_exact.toLocaleString()} FFI
+              exact, {cert.ffi_hashes_exact.toLocaleString()}/{cert.ffi_hashes_exact.toLocaleString()} FNV-1a hashes,
+              0.000000 N·s error).
             </div>
           </div>
         </section>
@@ -730,7 +736,9 @@ export const Tab4ResearchStory: React.FC = () => {
                 {chat.dataset.toUpperCase()} · {chat.protocol.toUpperCase()} · {chat.total_leaks}/{chat.total_verdicts} LEAKS · ${chat.cost_usd.toFixed(2)} SPEND
               </div>
             </div>
-            <span className="hd-tag hd-tag--mint">STATISTICAL PARITY ON BOTH LABS (ALL P &gt; 0.21) · 0/400 DOMAIN LEAKS</span>
+            <span className="hd-tag hd-tag--mint">
+              POOLED {chat.pooled_win_plus_half_tie_pct.toFixed(2)}% HALF-TIE · {chat.pooled_win_plus_tie_pct.toFixed(1)}% WIN+TIE · 0/400 LEAKS
+            </span>
           </div>
 
           <div style={{ overflowX: 'auto' }}>
@@ -739,10 +747,10 @@ export const Tab4ResearchStory: React.FC = () => {
                 <tr>
                   <th>NON-QWEN JUDGE</th>
                   <th>STRICT ORDER-CONSISTENT</th>
-                  <th>DEBIASED ITEM-LEVEL (n=100)</th>
-                  <th>RAW DUAL-ORDER (n=200)</th>
+                  <th>DEBIASED (n=100)</th>
+                  <th>HALF-TIE / WIN+TIE</th>
                   <th>HELPFUL / COHERENT Δ</th>
-                  <th>SLOT-B BIAS CAUGHT</th>
+                  <th>SLOT-B RECENCY BIAS</th>
                   <th>LEAKS</th>
                 </tr>
               </thead>
@@ -756,8 +764,8 @@ export const Tab4ResearchStory: React.FC = () => {
                     <td>
                       {jd.debiased_r2} vs {jd.debiased_base} · {jd.debiased_ties_flips} ties (p={jd.debiased_p.toFixed(3)})
                     </td>
-                    <td style={{ color: 'var(--sb-fg-2)' }}>
-                      {jd.raw_r2}–{jd.raw_base} ({jd.raw_ties} ties, p={jd.raw_p.toFixed(3)})
+                    <td style={{ color: 'var(--sb-fg)' }}>
+                      {jd.win_plus_half_tie_pct.toFixed(1)}% / {jd.win_plus_tie_pct.toFixed(1)}%
                     </td>
                     <td>
                       {jd.helpfulness_delta.toFixed(3)} / {jd.coherence_delta.toFixed(3)}
@@ -770,15 +778,27 @@ export const Tab4ResearchStory: React.FC = () => {
                     </td>
                   </tr>
                 ))}
+                <tr style={{ borderTop: '1px solid var(--sb-line-strong)', fontWeight: 700 }}>
+                  <td>POOLED (400/400)</td>
+                  <td style={{ color: 'var(--sb-fg-2)' }}>148 R2 · 170 Base · 82 ties</td>
+                  <td style={{ color: 'var(--sb-fg-2)' }}>All p &gt; 0.21 (parity)</td>
+                  <td style={{ color: 'var(--sb-mint)' }}>
+                    {chat.pooled_win_plus_half_tie_pct.toFixed(2)}% / {chat.pooled_win_plus_tie_pct.toFixed(1)}%
+                  </td>
+                  <td>-0.050 / -0.045</td>
+                  <td style={{ color: 'var(--sb-amber)' }}>Neutralized by --both_orders</td>
+                  <td style={{ color: 'var(--sb-mint)' }}>0/400</td>
+                </tr>
               </tbody>
             </table>
           </div>
           <div className="sb-micro" style={{ color: 'var(--sb-fg-3)', lineHeight: 1.5 }}>
-            DUAL-ORDER BIAS CATCH: Running every pair in both (A=R2, B=Base) and (A=Base, B=R2) orders neutralized severe
-            second-position recency bias — openai/gpt-4.1 picked Slot B 145 times vs Slot A 31 times (53/100 position
-            flips) and claude-sonnet-5.5 picked Slot B 94 vs Slot A 48. Mean reply lengths matched within -1.2% (Base{' '}
-            {chat.base_mean_chars.toFixed(1)} vs R2 {chat.r2_mean_chars.toFixed(1)} chars) with identical sub-0.05 rubric
-            deltas across both independent labs.
+            DUAL-ORDER BIAS CATCH & METRICS: We report both symmetric win+0.5×tie (47.25% pooled: 47.0% Sonnet 5.5,
+            47.5% GPT-4.1) and win+tie (57.5% pooled: 61.5% Sonnet 5.5, 53.5% GPT-4.1). Running every pair in both
+            (A=R2, B=Base) and (A=Base, B=R2) orders neutralized severe second-position recency bias — openai/gpt-4.1
+            picked Slot B 145 times vs Slot A 31 times (53/100 position flips) and claude-sonnet-5.5 picked Slot B 94 vs
+            Slot A 48. Mean reply lengths matched within -1.2% (Base {chat.base_mean_chars.toFixed(1)} vs R2{' '}
+            {chat.r2_mean_chars.toFixed(1)} chars).
           </div>
         </section>
 
@@ -837,10 +857,15 @@ export const Tab4ResearchStory: React.FC = () => {
                   <td style={{ color: 'var(--sb-fg-3)' }}>n=100 ×2</td>
                   <td>0 / 100 leaks</td>
                   <td style={{ color: 'var(--sb-mint)' }}>0 / 100 leaks</td>
-                  <td style={{ color: 'var(--sb-mint)' }}>0/400 blind judge leaks</td>
+                  <td style={{ color: 'var(--sb-mint)' }}>47.25% half-tie · 0/400 leaks</td>
                 </tr>
               </tbody>
             </table>
+            <div className="sb-micro" style={{ color: 'var(--sb-fg-3)', lineHeight: 1.5, paddingTop: 4 }}>
+              IFEVAL QUALIFICATION: Official Google IFEval (n=541) shows a modest loose instruction-following trade-off
+              (-4.07 pp, p=0.0092; strict -2.96 pp, p=0.0640) rather than zero regression, alongside statistical parity
+              on GSM8K (-0.30 pp), BFCL v3 (+0.75 pp), MMLU @256 (-2.00 pp), and dual-order UltraChat-100 blind chat.
+            </div>
           </div>
 
           <div className="t4-card">

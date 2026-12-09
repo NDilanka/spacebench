@@ -219,6 +219,9 @@ export interface ResearchMetricsData {
     protocol: string;
     total_verdicts: number;
     total_leaks: number;
+    pooled_win_plus_tie_pct: number;
+    pooled_win_plus_half_tie_pct: number;
+    pooled_raw_p: number;
     cost_usd: number;
     base_mean_chars: number;
     r2_mean_chars: number;
@@ -228,6 +231,8 @@ export interface ResearchMetricsData {
       raw_r2: number;
       raw_base: number;
       raw_ties: number;
+      win_plus_tie_pct: number;
+      win_plus_half_tie_pct: number;
       raw_p: number;
       strict_r2: number;
       strict_base: number;

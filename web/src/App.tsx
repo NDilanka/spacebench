@@ -62,7 +62,7 @@ export const App: React.FC = () => {
         <div className="halo-header-meta">
           <span className="halo-status-inline">
             <span className="halo-dot" />
-            46.1% CERT · 46.7% JUDGE · @NDILANKA
+            46.1% (249/540) · 46.7% JUDGE · @NDILANKA
           </span>
         </div>
       </header>
